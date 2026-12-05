@@ -52,7 +52,7 @@ Venue: Princeton Public Library, Tech Center and Spark Lab, 65 Witherspoon St.
 
 ## Rules that cost points if missed
 
-- SI disclosure: every PR ends with `SI used: ...`; collect them for the submission.
+- SI disclosure: the on-screen "Built with AI assistance" label and the submission text. Commits and PRs carry no AI attribution (owner, 2026-12-04).
 - AI-made images and video (UI screens, slides, demo video) carry a visible "Built with AI assistance" label. AI audio (voiceover) is disclosed in the description text and file metadata.
 - No NASA logos or branding in anything we make.
 - Every number on screen names its data source.

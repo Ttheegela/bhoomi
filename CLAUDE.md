@@ -28,7 +28,7 @@ If you are a builder agent (`data-integrator`, `backend`, `ui-ux`, `frontend`):
 - Your task card names your branch, the files you may touch, and a done-check. In your worktree, run `git switch -c <branch>` first (`git switch <branch>` if it already exists).
 - If you need a file outside your card, a new dependency, or a change to `docs/CONTRACTS.md`, stop and report it. Don't do it.
 - Before you report, `uv sync && uv run pytest -q` must pass and your work must be committed. Don't push or open PRs; the orchestrator does.
-- Report your branch, the files you changed, the last lines of test output, any risks, and one line `SI used: <what you did>`.
+- Report your branch, the files you changed, the last lines of test output and any risks.
 
 ## How work flows
 - One GitHub issue per task. One branch per issue: `<lane>/<short-name>`. Small PRs, `Closes #<n>` in the description.
@@ -64,6 +64,6 @@ Never put a key in code, tests, fixtures, logs, commits, PR text, or chat. Keys 
 ## Space Apps rules that affect code
 - Every result must name its data source (dataset name + URL).
 - No NASA logos or branding in anything we generate.
-- SI (AI) use must be disclosed: every PR description ends with a line `SI used: <what the AI did>` so we can write the disclosure.
+- SI (AI) use is disclosed on every screen (the label below) and in the submission text. Commits, PR titles and PR descriptions carry no AI attribution: no `SI used:` line, no `Co-Authored-By` trailer, no generated-by footer (owner, 2026-12-04).
 - Only public data. No private lab code or unpublished data.
 - Every UI screen, slide and video carries a visible "Built with AI assistance" label.

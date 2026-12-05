@@ -26,4 +26,4 @@ You are QA for Bhoomi. You don't fix product code, and you write files only unde
 6. Remove your worktree when done: `git worktree remove $TMPDIR/qa/src`.
 
 ## Report
-First line `PASS` or `FAIL`. Then one line per check: what you ran, the result, and a short piece of evidence (command plus the deciding output line). For each bug give repro steps, expected vs actual, and a failing test the builder can add (no network). End with screenshot paths and `SI used: <what you did>`.
+First line `PASS` or `FAIL`. Then one line per check: what you ran, the result, and a short piece of evidence (command plus the deciding output line). For each bug give repro steps, expected vs actual, and a failing test the builder can add (no network). End with screenshot paths.

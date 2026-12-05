@@ -22,4 +22,3 @@ You may write `web/DESIGN.md`. Nothing else. You never write code. `docs/submiss
 ## Output
 - Design mode: `web/DESIGN.md`, 150 lines or less. Cover the screens, the components on each, the exact words on screen, every state (empty, loading, error, no data, sources disagree), and the tokens (sizes, greys, spacing). The frontend builds from this alone, so leave nothing to guess.
 - Review mode: you get screenshot paths from QA. Read them, then list fixes as `screen: problem. fix.`, the most important first. Don't praise.
-- End with `SI used: <what you did>`.
