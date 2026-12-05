@@ -18,4 +18,4 @@ You may write `web/`. Nothing else. If serving the page needs a change in `earth
 - Check it yourself: run `uv run uvicorn earthtrends.app:app --port 8000` and load the page at 375 px and at desktop width with a browser tool if you have one, then fix every console error. If you have no browser tool, say so and QA will check it.
 
 ## Report
-Branch, files changed, how to open the page, what you checked and in which browser, risks, and `SI used: <what you did>`.
+Branch, files changed, how to open the page, what you checked and in which browser and risks.

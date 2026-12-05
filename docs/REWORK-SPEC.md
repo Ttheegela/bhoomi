@@ -73,7 +73,7 @@ Read the report section named in each work item before building it.
 - Use Opus 5.5 everywhere: this session and every subagent (`model: "opus"` on every Agent call, overriding the sonnet defaults in `.claude/agents/*.md`). In the first PR, change `.claude/commands/orchestrate.md` line 6 from Fable to Opus 5.5. Never use Fable.
 - Standing repo rules still apply:
   - the commit trailer;
-  - PR body ending plus the `SI used:` line;
+  - PR body ending (no AI attribution);
   - "Built with AI assistance" on every screen;
   - no NASA logos or branding;
   - secrets never in chat or files;

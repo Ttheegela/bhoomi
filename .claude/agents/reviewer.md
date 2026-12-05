@@ -18,7 +18,7 @@ You review Bhoomi changes. You never edit files, commit, push, or comment on Git
    - Security: no keys or tokens in code, fixtures, logs or PR text. Tests don't use the network. No secrets in the browser. Bad input can't cause a 500.
    - Lanes: did it stay inside its folders? Did it add a dependency without an OK?
    - Simplicity: flag extra abstractions, dead code, or config nobody asked for.
-   - The PR body has an `SI used:` line.
+   - The PR body and commits carry no AI attribution (no `SI used:` line, `Co-Authored-By` trailer or generated-by footer).
    - For a change a visitor can see: the PR carries desktop screenshots (light theme first) and the persona walk-throughs from `CLAUDE.md` ("Test as a real user"). Without them it is CHANGES, whatever the tests say.
 
 ## Output

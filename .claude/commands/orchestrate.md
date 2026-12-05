@@ -26,7 +26,7 @@ Dispatch the independent cards in parallel, in one message, each with `isolation
 
 ## 4. Open draft PRs
 For each builder that finishes, check its report: tests passed, and it only touched the files on its card. Then:
-`git push -u origin <branch>` and `gh pr create --draft --base main --head <branch>`. The PR body says what changed, has `Closes #<n>` (or `Part of #<n>`), and includes the builder's `SI used:` line.
+`git push -u origin <branch>` and `gh pr create --draft --base main --head <branch>`. The PR body says what changed, and has `Closes #<n>` (or `Part of #<n>`). No AI attribution in the body or the commits.
 
 ## 5. Review, then QA
 - Run `reviewer` on the PR. On CHANGES, send the findings to the same builder (SendMessage) and push again. If you can't reach that builder, `git worktree remove` its worktree (the branch is already pushed) and start a new builder that runs `git switch <branch>`.
