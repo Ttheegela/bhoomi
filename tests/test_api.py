@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import date
 from pathlib import Path
 
@@ -360,6 +361,36 @@ def test_wrong_address_is_a_friendly_page_but_api_stays_json():
         r = client.get(u)
         assert r.status_code == 404 and r.json() == {"detail": "Not Found"}, u
     assert client.get("/favicon.svg").headers["content-type"].startswith("image/svg+xml")
+
+
+def test_web_files_are_no_cache_but_api_keeps_its_own(offline):
+    for u, status in (("/", 200), ("/explain.js", 200), ("/sources/", 200), ("/nope", 404)):
+        r = client.get(u)
+        assert (r.status_code, r.headers["cache-control"]) == (status, "no-cache"), u
+    r = client.get("/explain.js", headers={"If-None-Match": client.get("/explain.js").headers["etag"]})
+    assert (r.status_code, r.headers["cache-control"]) == (304, "no-cache")
+    r = client.get("/api/series", params={"variable": "air_temp", "lat": 39.36, "lon": -74.42, "source": "power"})
+    assert r.status_code == 200 and r.headers["cache-control"] == CACHE
+
+
+def test_web_etag_is_the_files_bytes_so_a_same_size_edit_is_never_a_304(tmp_path):
+    clients = []
+    for deploy, text in (("old", "hide()"), ("new", "show()")):  # same name, size and mtime, other bytes
+        (tmp_path / deploy).mkdir()
+        f = tmp_path / deploy / "explain.js"
+        f.write_text(text)
+        os.utime(f, (1540000000, 1540000000))  # Oct 2018: a fixed mtime like the one seen in production
+        a = FastAPI()
+        mount_web(a, tmp_path / deploy)
+        clients.append(TestClient(a))
+    old, new = (c.get("/explain.js") for c in clients)
+    assert old.headers["last-modified"] == new.headers["last-modified"] and old.headers["etag"] != new.headers["etag"]
+    future = "Fri, 01 Jan 2100 00:00:00 GMT"
+    for h in ({"If-None-Match": old.headers["etag"], "If-Modified-Since": future}, {"If-Modified-Since": future}):
+        r = clients[1].get("/explain.js", headers=h)
+        assert (r.status_code, r.text, r.headers["cache-control"]) == (200, "show()", "no-cache"), h
+    r = clients[1].get("/explain.js", headers={"If-None-Match": new.headers["etag"]})
+    assert (r.status_code, r.headers["cache-control"], r.headers["etag"]) == (304, "no-cache", new.headers["etag"])
 
 
 @pytest.mark.parametrize("status,content", [(200, b'{"data": [{"MSL": ' + b"1" * 5000 + b"}]}"), (200, b"[" * 200_000),
