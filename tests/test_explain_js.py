@@ -53,7 +53,7 @@ function sumAddsUp(d, c, unitText, k) {
   var t = d.trend, w = steps(t, d.series, c)[3].work[0];
   var m = w.match(/^Over the record: (\S+) ?\S* .* × ([\d.]+) (decades|years) = (\S+?)( | |%)/);
   assert.ok(m, w);
-  var z0 = ' = ' + fmtNum(t.fit.change * (k || 1), true) + unitText;
+  var z0 = ' = ' + sig2Text(t.fit.change * (k || 1), unitText.replace(NB, '')) + unitText;
   assert.ok(w.indexOf(z0 + ' (') > 0 || w.indexOf(z0 + ', which is ') > 0, w);
   var z = num(m[4]);
   assert.ok(Math.abs(num(m[1]) * Number(m[2]) - z) <= 0.5 * Math.pow(10, -decimals(m[4])) + 1e-9, w);
@@ -67,7 +67,7 @@ assert.strictEqual(pk.r1.label, 'Now, compared with the 1995–2014 average');
 assert.strictEqual(pk.r1.value, P.trend.now.text);
 assert.strictEqual(pk.r1.line, 'Average of ' + P.trend.now.label);
 assert.notStrictEqual(pk.r1.value, pT.endLabel);
-assert.strictEqual(pT.endLabel, fmtNum(pf.level_end, true) + NB + '°C'); // the chart's line still ends at fit.level_end
+assert.strictEqual(pT.endLabel, sig2Text(pf.level_end, '°C') + NB + '°C'); // the chart's line still ends at fit.level_end
 assert.strictEqual(pk.r2.value + ' ' + pk.r2.per, P.trend.headline_rate.text);
 assert.strictEqual(pk.r2.line, '95% range ' + P.trend.headline_rate.range_text);
 // step 4 explains the card's "Now", with or without a CMIP6 projection: step 7 does that only for sea level
@@ -196,7 +196,7 @@ assert.ok(body.every(function (l) { return !/^[=+\-@]/.test(l); }));
 // in °F: levels add 32, changes and rates do not; the API's world sentence is marked as metric
 var pfc = ctx(P, 'Princeton, NJ', true), fk = card(P.trend, true);
 assert.strictEqual(fk.fact, P.trend.guidance.fact); // a ratio has no unit: the fact as given
-assert.strictEqual(fk.r1.value, fmtNum(P.trend.now.value * 1.8, true) + NB + '°F'); // "Now" in °F: a change, so no +32
+assert.strictEqual(fk.r1.value, sig2Text(P.trend.now.value * 1.8, '°F') + NB + '°F'); // "Now" in °F: a change, so no +32
 assert.ok(/°F per decade$/.test(fk.r2.value + ' ' + fk.r2.per));
 var pfS = steps(P.trend, P.series, pfc);
 assert.ok(pfS[2].short.indexOf(fmtNum(P.trend.baseline.value * 1.8 + 32, false) + NB + '°F') > 0, pfS[2].short);
@@ -215,9 +215,11 @@ assert.strictEqual(bT.title, 'Sea level at New York, NY (The Battery), 1920 to 2
 assert.strictEqual(bS[0].short, commas(bd.n_months) + ' months from the NOAA tide gauge at The Battery, ' + M(bd.start) + ' to ' + M(bd.end));
 assert.ok(/^2 months are preliminary/.test(bS[0].words[1]));
 // B5: a change is in cm, like the levels; the rate stays mm a year; step 4's sum ends in the cm of step 2
-var bcm = fmtNum(B.trend.fit.change / 10, true) + NB + 'cm', bmm = fmtNum(B.trend.fit.change, true) + NB + 'mm';
+var bcm = sig2Text(B.trend.fit.change / 10) + NB + 'cm', bmm = sig2Text(B.trend.fit.change) + NB + 'mm';
+assert.strictEqual(bcm, '+32' + NB + 'cm'); // the review: steps 2 and 4 read "+32.2 cm" where Ask says "about 32 cm"
+assert.ok(bS[1].words[0].indexOf(' The change we look for is ' + bcm + ' over ') > 0, bS[1].words[0]);
 assert.ok(bS[1].words[0].indexOf('The change we look for is ' + bcm + ' over ') > 0, bS[1].words[0]);
-assert.ok(bS[3].work[0].indexOf(' = ' + bmm + ', which is ' + bcm + ' (95% range ' + fmtNum(B.trend.fit.change_low / 10, true) + ' to ' + fmtNum(B.trend.fit.change_high / 10, true) + NB + 'cm).') > 0, bS[3].work[0]);
+assert.ok(bS[3].work[0].indexOf(' = ' + bmm + ', which is ' + bcm + ' (95% range ' + spanText(B.trend.fit.change_low / 10, B.trend.fit.change_high / 10) + NB + 'cm).') > 0, bS[3].work[0]);
 assert.ok(/^Over the record: \+3\.0\d* mm a year × 105\.667 years = /.test(bS[3].work[0]), bS[3].work[0]);
 assert.strictEqual(bk.r1.value, B.trend.now.text);
 assert.ok(!/which is/.test(steps(B.trend, B.series, ctx(B, 'New York, NY', true))[3].work[0])); // in inches one unit does
@@ -300,8 +302,10 @@ assert.strictEqual(steps(P6.trend, P6.series, pc)[5].work[0].indexOf('0.06 ÷ 0.
 var NR = copy(P), NRF = 'Rising at a pace not clearly different from the average for all land areas (1981 to 2025; about 1.1 times as fast, 95% range 0.9 to 1.4 times).';
 NR.trend.world.ratio = 1.1; NR.trend.world.ratio_low = 0.9; NR.trend.world.ratio_high = 1.4; NR.trend.guidance.fact = NRF;
 var NRp = worldParts(NR.trend, false), NRs = steps(NR.trend, NR.series, pc)[5];
-assert.ok(NRp.near === true && NRp.ratio === '1.1×' && NRp.range === '0.9 to 1.4');
-assert.strictEqual(NRs.short, NRp.since + ': here ' + NRp.here + ', world ' + NRp.world + ', a pace not clearly different from the world average (about 1.1×, 95% range 0.9 to 1.4)');
+assert.ok(NRp.near === 'the average for all land areas' && NRp.ratio === '1.1×' && NRp.range === '0.9 to 1.4');
+assert.strictEqual(NRs.short, NRp.since + ': here ' + NRp.here + ', world ' + NRp.world + ', a pace not clearly different from the average for all land areas (about 1.1×, 95% range 0.9 to 1.4)'); // the server's words: land only
+var NRB = copy(B); NRB.trend.guidance.fact = 'Rising at a pace not clearly different from the world average (1993 to April 2025; about 0.8 times as fast, 95% range 0.4 to 1.2 times).';
+assert.ok(steps(NRB.trend, NRB.series, bc)[5].short.indexOf(', a pace not clearly different from the world average (about ') > 0); // sea level
 assert.deepStrictEqual(NRs.words.slice(0, 2), [NR.trend.world.text, NRF]);
 assert.ok(NRs.work[0].indexOf(' = 1.1× · 0.9 to 1.4 times (95% range) · ') > 0, NRs.work[0]);
 assert.strictEqual(card(NR.trend, false).fact, NRF);
@@ -358,7 +362,7 @@ assert.strictEqual(cm.ms.length, 45);
 assert.deepStrictEqual(cm.ys, C.trend.yearly.map(function (q) { return q.value; }));
 assert.strictEqual(cm.dots[0].x, 1981 * 12 + 6);
 assert.ok(cm.x0 === 1981 * 12 && cm.x1 === 2026 * 12 && cm.fit && cT.drawn);
-assert.strictEqual(readout(C.trend, C.series, cc, 44), '2025: ' + fmtNum(C.trend.yearly[44].value, true, '%') + '% compared with the usual year (1995–2014).');
+assert.strictEqual(readout(C.trend, C.series, cc, 44), '2025: ' + sig2Text(C.trend.yearly[44].value, '%') + '% compared with the usual year (1995–2014).');
 // step 1 counts years; Sen's slope is on pairs of years; widened off here, so no widened sentence
 var cd = C.trend.explain.data;
 assert.strictEqual(cS[0].short, cd.n_years + ' years from NASA POWER, 1981 to 2025');
@@ -464,13 +468,16 @@ assert.ok(/^That does not mean nothing changed/.test(sS[4].words[2]));
 assert.ok(/not below 0\.05 · .*which includes zero → not clear\.$/.test(sS[4].work[0]), sS[4].work[0]);
 assert.ok(/Verdict: no clear change\.$/.test(chartText(S.trend, S.series, sc).summary));
 // the world line rounds as the server's text: °C to 0.01 (scientists' review), and once. Over the trend's own months it
-// rounds slope_per_decade: local_rate is already rounded, so -0.0145 went to -0.015 and then -0.02
+// rounds slope_per_decade, as the server's headline_rate does
 var SE = load('seattle_air_temp_no_change');
 assert.strictEqual(worldParts(SE.trend, false).here, MN + '0.01' + NB + '°C per decade');
-var SE2 = copy(SE); SE2.trend.slope_per_decade = -0.0145; SE2.trend.world.local_rate = -0.015; SE2.trend.world.world_rate = 0.2;
+var SE2 = copy(SE); SE2.trend.slope_per_decade = -0.0145; SE2.trend.world.local_rate = -0.01; SE2.trend.world.world_rate = 0.2;
 assert.deepStrictEqual([worldParts(SE2.trend, false).here, worldParts(SE2.trend, false).world], [MN + '0.01' + NB + '°C per decade', '+0.20' + NB + '°C per decade']);
-SE2.trend.world.window.start = '1993-01'; // other months than the trend's: local_rate is the only source
-assert.strictEqual(worldParts(SE2.trend, false).here, MN + '0.02' + NB + '°C per decade');
+SE2.trend.world.window.start = '1993-01'; // other months than the trend's: local_rate, which the server rounds for its unit, as given
+[[-0.01, MN + '0.01'], [0.2, '+0.20'], [0.36, '+0.36'], [1.1, '+1.1'], [-0.004, MN + '0.004']].forEach(function (a) {
+  SE2.trend.world.local_rate = a[0];
+  assert.strictEqual(worldParts(SE2.trend, false).here, a[1] + NB + '°C per decade');
+});
 // rain's "Now" is a share: the same text in mm and inches (facts QA bug 2: +126.2% in inches beside +130% in mm)
 var CR = load('chennai_rain'); CR.trend.now.value = 126.2169; CR.trend.now.text = '+130%';
 assert.strictEqual(card(CR.trend, true).r1.value, '+130%');
@@ -546,6 +553,18 @@ assert.deepStrictEqual([[-0.0214, 0.0862, '°C'], [0.0041, 0.052, '°C'], [0.011
 // the chart's, the table's and the steps' own numbers keep their decimals inside the same limits
 assert.deepStrictEqual([[0.456, '%'], [-0.04, '%'], [12.34, '%'], [0.004, '°C'], [-0.0004, '°F'], [0.456, '°C'], [0.004, 'cm'], [0, '°C']].map(function (a) { return fmtNum(a[0], true, a[1]); }),
   ['+0.5', '−0.04', '+12.3', '+0.004', '−0.0004', '+0.46', '+0.004', '0.00']);
+// changes, anomalies and ranges round by one rule, the server's (review): no more "+0.63 to +1.4 °C"; levels keep fmtNum, and
+// a subtraction's result keeps its levels' decimals, so a visitor can redo it
+var FT = F({ units: 'mm', guidance: { display: { unit: 'cm', factor: 0.1 } } }, false), FD = F({ units: 'degC' }, false), FF = F({ units: 'degC' }, true);
+assert.deepStrictEqual([FT.val(322.4, 'mm'), FT.rng(291.2, 352.9, 'mm'), FT.amt(-131.6, 'mm'), FT.dif(229.1, 'mm'), FT.lvl(123.4, 'mm')].map(sp0), ['+32 cm', '+29 to +35 cm', '13 cm', '+22.9 cm', '12.3 cm']);
+assert.deepStrictEqual([FD.val(1.0152, 'degC'), FD.rng(0.63, 1.4, 'degC'), FD.amt(19.84, 'degC'), FD.dif(-12.34, 'degC'), FD.lvl(24.93, 'degC')].map(sp0), ['+1.0 °C', '+0.6 to +1.4 °C', '20 °C', '−12.3 °C', '24.9 °C']);
+assert.deepStrictEqual([FF.val(-0.0922, 'degC'), FF.lvl(24.93, 'degC'), FD.val(12.6, '%'), FD.rng(-0.4, 27.3, '%')].map(sp0), ['−0.17 °F', '76.9 °F', '+13%', '−0.4 to +27.3%']);
+function sp0(x) { return x.replace(/\u00a0/g, ' '); }
+var HD = load('delhi_hottest_day'), hd4 = sp0(steps(HD.trend, HD.series, ctx(HD, 'Delhi'))[3].work[0]), hf = HD.trend.fit;
+assert.ok(hd4.indexOf(' = ' + sig2Text(hf.change, '°C') + ' °C (95% range ' + spanText(hf.change_low, hf.change_high, '°C') + ' °C).') > 0 && / \(95% range \+0\.6 to \+1\.4 °C\)\.$/.test(hd4), hd4);
+// a sea-level month's hover: its anomaly and its 12-month average by the same rule
+var hv = avg12(B.series), hi9 = hv.map(isNum).lastIndexOf(true), hx9 = sp0(readout(B.trend, B.series, bc, hi9, hv));
+assert.ok(hx9.indexOf(': ' + sp0(cmv(B.series.anomaly.values[hi9])) + ' compared with ') > 0 && hx9.indexOf(' 12-month average: ' + sp0(cmv(hv[hi9])) + '.') > 0, hx9);
 var C05 = copy(C); C05.trend.yearly[44].value = 0.456;
 assert.strictEqual(readout(C05.trend, C05.series, cc, 44), '2025: +0.5% compared with the usual year (1995–2014).');
 assert.strictEqual(given(false, 30.5059, 'mm', true), '+3.05059'); assert.strictEqual(given(false, -0.37, 'degC', false), '−0.37');
@@ -566,6 +585,7 @@ assert.deepStrictEqual([358, 80, 9, 1036, 1088, 994, -68, 0, 355, -355, 4, 1, 99
   ['+36 cm', '+8.0 cm', '+0.90 cm', '+104 cm', '+109 cm', '+99 cm', '−6.8 cm', '0 cm', '+36 cm', '−36 cm', '+0.40 cm', '+0.10 cm', '+100 cm', '+1036 cm'].map(function (x) { return x.replace(' ', NB); }));
 assert.strictEqual(cmv(254, true), '+10' + NB + 'in'); assert.strictEqual(cmv(2630, true), '+104' + NB + 'in'); assert.strictEqual(cmv(100, true), '+3.9' + NB + 'in'); assert.strictEqual(cmv(-292, false, true), '29' + NB + 'cm');
 assert.strictEqual(rngc(266, 464, false), '+27 to +46' + NB + 'cm'); assert.strictEqual(rngc(828, 1346, false), '+83 to +135' + NB + 'cm'); assert.strictEqual(rngc(null, 464, false), 'no value');
+assert.strictEqual(rngc(80, 150, false), '+8 to +15' + NB + 'cm'); assert.strictEqual(rngc(80, 150, true), '+3.1 to +5.9' + NB + 'in'); assert.strictEqual(rngc(-4, 150, false), MN + '0.4 to +15.0' + NB + 'cm'); // both ends to the same decimals (review: "+8.0 to +15 cm")
 
 // 100 cm and more, everywhere the page prints a projected level: the decade table, the hover, the chart's summary and step 7
 var B1m = copy(B), hi1 = B1m.trend.projection.scenarios.filter(function (x) { return x.id === 'ssp585_medium'; })[0], i1m = B1m.trend.projection.years.indexOf(2100);
@@ -661,13 +681,13 @@ assert.strictEqual(bR.outside, "Here the measured level for 2019 to 2021 is outs
 var b7 = steps(B.trend, B.series, b2)[6], bad = b7.work.filter(function (x) { return x.bad; });
 assert.ok(b7.open && / · Check: outside the experts' 2020 range$/.test(b7.short), b7.short);
 assert.strictEqual(bad.length, 1);
-assert.strictEqual(bad[0].text, 'Check: +2.9' + NB + "cm is outside the experts' 2020 range for SSP2-4.5 (5th to 95th percentile +4.1 to +17" + NB + "cm). Some tide gauges fall outside the experts' 2020 range, often because of earthquakes, land rising after the ice age, or a recent surge. Read the projection here with extra care.");
+assert.strictEqual(bad[0].text, 'Check: +2.9' + NB + "cm is outside the experts' 2020 range for SSP2-4.5 (5th to 95th percentile +4.1 to +16.8" + NB + "cm). Some tide gauges fall outside the experts' 2020 range, often because of earthquakes, land rising after the ice age, or a recent surge. Read the projection here with extra care.");
 // review: no share of gauges ("1 in 7", "15%") that no field backs; the only numbers are this gauge's own
 assert.ok(!/\d+ (in|of|out of) \d+|\d\s*%|\d+ (gauges|tide gauges)/.test(bad[0].text), bad[0].text);
 assert.ok(b7.work.indexOf('One 12-month “Now” can swing by about 3 cm from year to year at a gauge, so a single year can sit above or below the line.') > b7.work.indexOf(bad[0]));
 assert.strictEqual(b7.work[0], 'Now: the 12 months to August 2025 average ' + B.trend.now.text + ' compared with the 1995–2014 average.');
 assert.strictEqual(b7.work[1], '2050, SSP2-4.5: +36' + NB + 'cm − ' + B.trend.now.text + ' = about 29' + NB + 'cm more than today. Approximate: it takes a 12-month average from a projection.');
-assert.strictEqual(b7.work[2], "2020: the experts' middle estimate is +10" + NB + 'cm; the measured average for 2019 to 2021 is +2.9' + NB + 'cm. We plot the projection as published, so the gap of 7.3' + NB + 'cm shows on the chart.');
+assert.strictEqual(b7.work[2], "2020: the experts' middle estimate is +10.2" + NB + 'cm; the measured average for 2019 to 2021 is +2.9' + NB + 'cm. We plot the projection as published, so the gap of 7.3' + NB + 'cm shows on the chart.');
 assert.strictEqual(b7.short.indexOf('+36' + NB + 'cm by 2050 under intermediate emissions (SSP2-4.5), from the IPCC'), 0);
 assert.ok(/^For the future we use only published expert projections: the IPCC's sea level projections \(AR6, 2021\) at this tide gauge\. They use /.test(b7.words[0]), b7.words[0]);
 assert.strictEqual(b7.words[2].indexOf("The experts' scenarios are low (SSP1-2.6), intermediate (SSP2-4.5), high (SSP3-7.0) and very high (SSP5-8.5) emissions. They are possible paths for the world's emissions, not predictions."), 0, b7.words[2]);
@@ -675,7 +695,7 @@ assert.strictEqual(b7.words[3], 'We never stretch the past trend into the future
 assert.deepStrictEqual(b7.links.map(function (l) { return l.href; }), ['https://doi.org/10.5281/zenodo.6382554', B.trend.guidance.future_link.url]);
 // inside (Lewes): step 7 starts closed, the plain check line; no flag
 var L7 = steps(L.trend, L.series, pc2(L, 'Lewes, DE'))[6];
-assert.ok(!L7.open && !/Check/.test(L7.short) && L7.work.some(function (x) { return /^Check: \+8\.4\scm is inside the experts' 2020 range for SSP2-4\.5 \(5th to 95th percentile \+4\.4 to \+18\scm\), so the record and the projection agree here\.$/.test(x); }), JSON.stringify(L7.work));
+assert.ok(!L7.open && !/Check/.test(L7.short) && L7.work.some(function (x) { return /^Check: \+8\.4\scm is inside the experts' 2020 range for SSP2-4\.5 \(5th to 95th percentile \+4\.4 to \+18\.1\scm\), so the record and the projection agree here\.$/.test(x); }), JSON.stringify(L7.work));
 assert.strictEqual(futRead(L.trend, futOf(L.trend, null, false, TODAY), false).outside, '');
 // QA (New Orleans): a check that rests on a fitted baseline (fewer than 15 of the 20 baseline years) says so next to it
 var isChk = function (x) { return /^Check: /.test(x.text || x); };
@@ -700,16 +720,18 @@ var MO = copy(MB); MO.trend.projection.check = { observed_2019_2021: null, ar6_2
 assert.ok(/ Measured levels here are already above the experts' range for recent years \(step 7\)\.$/.test(card(MO.trend, false, null, TODAY).r3f.line), card(MO.trend, false, null, TODAY).r3f.line); // 135 mm over 22 to 106
 var MOB = copy(MO); MOB.trend.projection.check.latest.value = 10; // under the range: "below", from latest (not the 2019-2021 fields)
 assert.ok(/ Measured levels here are below the experts' range for recent years \(step 7\)\.$/.test(card(MOB.trend, false, null, TODAY).r3f.line), card(MOB.trend, false, null, TODAY).r3f.line);
+var BE = copy(B); Object.assign(BE.trend.projection.check, { observed_2019_2021: 42, ar6_2020_p05: 44, ar6_2020_p95: 168 }); // just outside: the mm show it ("+4.2, outside +4 to +17" would not)
+assert.ok(/^Check: \+4\.2\scm is outside .* \+4\.4 to \+16\.8\scm\)\. /.test(steps(BE.trend, BE.series, b2)[6].work.filter(function (x) { return x.bad; })[0].text));
 var BA = copy(B); BA.trend.projection.check.observed_2019_2021 = 200; // 2019-2021 over its 2020 range: "above"
 assert.ok(/ already above the experts' range for recent years \(step 7\)\.$/.test(card(BA.trend, false, null, TODAY).r3f.line), card(BA.trend, false, null, TODAY).r3f.line);
 MO.trend.projection.check.inside = true; // QA: the card says it only when the check is outside
 assert.ok(!/experts' range/.test(card(MO.trend, false, null, TODAY).r3f.line), card(MO.trend, false, null, TODAY).r3f.line);
 assert.ok(!/experts' range/.test(card(MB.trend, false, null, TODAY).r3f.line) && !/experts' range/.test(card(L.trend, false, null, TODAY).r3f.line)); // null; inside (Lewes)
-assert.deepStrictEqual(mBad.map(function (x) { return x.text; }), ["Check: the latest 12 months (to December 2024) are +14" + NB + "cm, outside the experts' range for that year under SSP2-4.5 (5th to 95th percentile +2.2 to +11" + NB + "cm). Some tide gauges fall outside the experts' range, often because of earthquakes, land rising after the ice age, or a recent surge. Read the projection here with extra care."]);
+assert.deepStrictEqual(mBad.map(function (x) { return x.text; }), ["Check: the latest 12 months (to December 2024) are +13.5" + NB + "cm, outside the experts' range for that year under SSP2-4.5 (5th to 95th percentile +2.2 to +10.6" + NB + "cm). Some tide gauges fall outside the experts' range, often because of earthquakes, land rising after the ice age, or a recent surge. Read the projection here with extra care."]);
 assert.ok(m7.work.every(function (x) { return !/^2020: |2019 to 2021|not possible/.test(x.text || x); }), JSON.stringify(m7.work)); // no 2020 gap: these months are not 2020
 assert.ok(m7.work.some(function (x) { return /^One 12-month “Now” can swing/.test(x); }));
 M12.trend.projection.check.inside = true;
-assert.deepStrictEqual(steps(M12.trend, M12.series, pc2(M12, 'Mumbai'))[6].work.filter(isChk), ["Check: the latest 12 months (to December 2024) are +14" + NB + "cm, inside the experts' range for that year under SSP2-4.5 (5th to 95th percentile +2.2 to +11" + NB + 'cm), so the record and the projection agree here.']);
+assert.deepStrictEqual(steps(M12.trend, M12.series, pc2(M12, 'Mumbai'))[6].work.filter(isChk), ["Check: the latest 12 months (to December 2024) are +13.5" + NB + "cm, inside the experts' range for that year under SSP2-4.5 (5th to 95th percentile +2.2 to +10.6" + NB + 'cm), so the record and the projection agree here.']);
 assert.strictEqual(futRead(M12.trend, futOf(M12.trend, null, false, TODAY), false).outside, '');
 clean(M12, pc2(M12, 'Mumbai'));
 // step 4: the trend line's level stays; the card's "Now" is explained in step 7
@@ -864,8 +886,9 @@ assert.deepStrictEqual(card(CD.trend, false, null, TODAY).r3f, { label: 'Around 
 assert.ok(/ Now: \+0\.51 °C \(the 12 months to December 2025\)\. /.test(sp(chartText(CD.trend, CD.series, cdc).summary))); // the Now dot stays
 var CDN = copy(CD); CDN.trend.now = null; // no "Now" either: no line about it
 assert.ok(steps(CDN.trend, CDN.series, cdc)[6].work.every(function (x) { return !/more than today/.test(x); }));
-assert.deepStrictEqual(card(CC.trend, false, null, TODAY).r3f, { label: 'Around 2050, intermediate emissions', value: '+11%', per: 'of the usual yearly rain',
-  line: 'SSP2-4.5, IPCC AR6 Atlas. Range across models −3 to +24%. Models disagree on wetter or drier.' });
+// rain whose models disagree leads with that and the range, never the middle value (review; the box already does)
+assert.deepStrictEqual(card(CC.trend, false, null, TODAY).r3f, { label: 'Around 2050, intermediate emissions', value: 'Models disagree', per: 'on wetter or drier',
+  line: 'SSP2-4.5, IPCC AR6 Atlas. Range across models −3 to +24% of the usual yearly rain.' });
 // QA: the default scenario in metric equals by_2050.text, for every CMIP6 fixture
 CMF.map(load).forEach(function (d) {
   var p = d.trend.projection, ro = p.readouts, fx = futOf(d.trend, null, false, TODAY), S = fx.S;
@@ -892,7 +915,16 @@ assert.strictEqual(futOf(CP.trend, null, true, TODAY).v(-0.04), MN + '0.07' + NB
 var cpR = futRead(CP.trend, cpx, false), ccR = futRead(CC.trend, ccx, false);
 assert.strictEqual(cpR.b + cpR.rest, '+1.9' + NB + '°C around 2050 under intermediate emissions (SSP2-4.5): the 2041–2060 average, with a range across climate models (10th–90th percentile) of +1.2 to +2.3' + NB + '°C.');
 assert.strictEqual(cpR.sub, "From 34 climate models, for the 1° grid cell around this place (its centre is 21 km away). A 1° grid cell is about 100 km wide, so hills or a coast nearby can make the change here differ. It is the change in the year's average temperature, not in summer alone.");
-assert.strictEqual(ccR.b + ccR.rest, '+11% around 2050 under intermediate emissions (SSP2-4.5): the 2041–2060 average yearly rain, with a range across climate models (10th–90th percentile) of −3 to +24%. Models disagree on wetter or drier: 75% agree on the direction, under the 80% the IPCC Atlas asks for.');
+assert.strictEqual(ccR.b + ccR.rest, 'Models disagree on wetter or drier around 2050 under intermediate emissions (SSP2-4.5): the range across climate models (10th–90th percentile) for the 2041–2060 average yearly rain is −3 to +24%. 75% agree on the direction, under the 80% the IPCC Atlas asks for.');
+// the middle value stays in the table and the CSV, one column among others, and as a mark on the chart
+[ccR.b + ccR.rest, winRead(ccx, 1), steps(CC.trend, CC.series, ccc)[6].short, JSON.stringify(card(CC.trend, false, null, TODAY).r3f)].forEach(function (x) { assert.ok(/odels disagree/.test(x) && !/\+11%/.test(x), x); });
+assert.strictEqual(cmTable(ccx).rows[1].cells[1], '+11%');
+assert.ok(csvFuture(CC.trend, ccc).text.indexOf(',2041,2060,' + CC.trend.projection.scenarios[1].p10[1] + ',' + CC.trend.projection.scenarios[1].p50[1] + ',') > 0);
+assert.ok(cmModel(ccx, function (v) { return v; }).sel[1].mid === CC.trend.projection.scenarios[1].p50[1]);
+// rain whose models agree keeps the middle value first
+var CG = copy(CC); CG.trend.projection.scenarios[1].disagree = [false, false, false]; var cgx = futOf(CG.trend, null, false, TODAY);
+assert.deepStrictEqual(card(CG.trend, false, null, TODAY).r3f, { label: 'Around 2050, intermediate emissions', value: '+11%', per: 'of the usual yearly rain', line: 'SSP2-4.5, IPCC AR6 Atlas. Range across models −3 to +24%.' });
+assert.ok(futRead(CG.trend, cgx, false).b === '+11% around 2050' && / of −3 to \+24%\.$/.test(futRead(CG.trend, cgx, false).rest) && /^\+11% around 2050 under .*, from 32 climate models$/.test(steps(CG.trend, CG.series, ccc)[6].short));
 assert.ok(/It is the change in each month's hottest day, averaged over the year, not in the year's single hottest day\.$/.test(futRead(CD.trend, cdx, false).sub));
 assert.ok(cpR.note === NOTE && CP.trend.projection.models_note === NOTE && ccR.note === '' && cpR.vs === '' && cpR.regional === '');
 var CNT = copy(CP); CNT.trend.projection.models_note = 'A different note.'; // never written in: the server's words
@@ -958,7 +990,7 @@ assert.ok(yln.x0 === 1981 * 12 && yln.ms.length === 45 && yln.ms[9] === 1990 * 1
 // §1.10 the readouts: a year, then each window
 assert.strictEqual(cmYear(CP.trend, cpx, 2025, 0.239), "2025: +0.24" + NB + "°C, the year's average, compared with the 1995–2014 average.");
 assert.strictEqual(winRead(cpx, 1), '2041–2060, intermediate emissions (SSP2-4.5): +1.9' + NB + '°C, range across climate models +1.2 to +2.3' + NB + '°C, 34 models. Others: Low +1.6' + NB + '°C, High +2.0' + NB + '°C, Very high +2.6' + NB + '°C.');
-assert.strictEqual(winRead(ccx, 0), '2021–2040, intermediate emissions (SSP2-4.5): +3.5%, range across climate models −8 to +20%, 32 models. Others: Low +7.2%, High +5.1%, Very high +4.7%. Models disagree on wetter or drier (66% agree).');
+assert.strictEqual(winRead(ccx, 0), '2021–2040, intermediate emissions (SSP2-4.5): models disagree on wetter or drier (66% agree), range across climate models −8 to +20%, 32 models.');
 assert.ok(!/disagree/.test(winRead(ccx, 2)));
 // §1.11 the text summary, which is also the chart's aria-label: the result with its numbers
 var cpT = chartText(CP.trend, CP.series, cpc), ccT = chartText(CC.trend, CC.series, ccc);
@@ -994,7 +1026,7 @@ assert.ok(!/disagree/.test(steps(CA.trend, CA.series, pc2(CA, 'Chennai'))[6].sho
 var cp7 = steps(CP.trend, CP.series, cpc)[6], cc7 = steps(CC.trend, CC.series, ccc)[6];
 assert.ok(!cp7.open);
 assert.strictEqual(cp7.short, '+1.9' + NB + '°C around 2050 under intermediate emissions (SSP2-4.5), from 34 climate models');
-assert.strictEqual(cc7.short, '+11% around 2050 under intermediate emissions (SSP2-4.5), from 32 climate models; models disagree on wetter or drier');
+assert.strictEqual(cc7.short, 'Models disagree on wetter or drier around 2050 under intermediate emissions (SSP2-4.5): range −3 to +24%, from 32 climate models');
 assert.deepStrictEqual(cp7.words, ['Future values come only from the climate models (CMIP6) behind the IPCC AR6 Atlas.',
   "We add the models' change to this place's own 1995–2014 average (the delta method), so raw model values never sit next to the records.",
   'Grid cell: the 1° cell around this place (40.5°N, 74.5°W, 100% land), its centre 21 km away.',
@@ -1036,7 +1068,7 @@ assert.strictEqual(lab(150, [Z, [[90, 118], [190, 118]]]), 109); // data there: 
 assert.strictEqual(lab(150, [Z, [[10, 118], [90, 118], null, [190, 118]]]), 120); // beside the text, or a gap: not in the way
 assert.strictEqual(lab(150, [Z, [null, [140, 118], null]]), 109); // a dot on its own counts
 assert.strictEqual(lab(150, [[[0, 40], [140, 366], [400, 40]], [[0, 366], [140, 40], [400, 366]], [[100, 40], [180, 366]]]), 120); // no free spot
-var two = cmLabelY(100, [88, 70], 8, 16); // two lines ("Models disagree" and the value 16 px over it): both clear
+var two = cmLabelY(100, [88, 70], 8, 16); // two lines (the range and "Models disagree" 16 px over it): both clear
 assert.ok(under(two, [88, 70], 16).length === 0, two);
 assert.deepStrictEqual(cp7.link, { text: 'IPCC AR6 Atlas, CMIP6 projections ↗', href: 'https://doi.org/10.24381/cds.5292a2b0' });
 assert.strictEqual(cc7.words[1], "We change this place's own 1995–2014 average by the share the models give (the delta method), so raw model values never sit next to the records.");
@@ -1379,14 +1411,14 @@ var C = run('chennai_rain'), ce = C.els.filter(function (e) { return e.tag === '
 assert.deepStrictEqual(ce.map(function (e) { return / dis$/.test(cls(e)); }), [true, true, false]);
 assert.deepStrictEqual(C.els.filter(function (e) { return /^f-win/.test(cls(e)); }).map(function (e) { return / dis$/.test(cls(e)); }), [true, true, false]);
 var ct = C.els.filter(function (e) { return e.tag === 'text'; }).map(function (e) { return e.textContent; });
-assert.ok(ct.indexOf('Models disagree') >= 0 && ct.indexOf('+11%, 2041–2060') >= 0, JSON.stringify(ct));
+assert.ok(ct.indexOf('Models disagree') >= 0 && ct.indexOf('−3 to +24%, 2041–2060') >= 0 && !ct.some(function (x) { return /\+11%/.test(x); }), JSON.stringify(ct));
 // rain reads its years as PR1 does (QA: a shadowed name gave rain the temperature wording)
 assert.ok(C.els.filter(function (e) { return cls(e) === 's-year'; }).length === 45);
 assert.strictEqual(key(C, 'ArrowRight'), readout(C.d.trend, C.d.series, C.c.ctx, 44));
 assert.ok(/ compared with the usual year \(1995–2014\)\.$/.test(C.c.ro.textContent), C.c.ro.textContent);
-// 375 px: no "Models disagree" label, the value alone over the box, names only at the right, no zero label
+// 375 px: "Models" over "disagree" over the range (one line would run over the record), names only at the right, no zero label
 var N = run('chennai_rain', null, 375), nt = N.els.filter(function (e) { return e.tag === 'text'; }).map(function (e) { return e.textContent; });
-assert.ok(nt.indexOf('Models disagree') < 0 && nt.indexOf('+11%') >= 0 && nt.indexOf('Intermediate') >= 0 && !nt.some(function (x) { return /^0 = the/.test(x); }), JSON.stringify(nt));
+assert.ok(nt.indexOf('Models') >= 0 && nt.indexOf('disagree') >= 0 && nt.indexOf('−3 to +24%') >= 0 && nt.indexOf('+11%') < 0 && nt.indexOf('Intermediate') >= 0 && !nt.some(function (x) { return /^0 = the/.test(x); }), JSON.stringify(nt));
 """
     env = dict(os.environ, FIX=str(ROOT / "tests" / "fixtures" / "rework"))
     r = subprocess.run(["node", "-"], input=js, capture_output=True, text=True, env=env)

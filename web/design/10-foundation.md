@@ -27,9 +27,9 @@ The place chart and `#how` describe the selected pin and render only when it is 
 
 ## 2. Notation
 - `t` = TrendResult, `s` = TimeSeries (with `s.anomaly`), `pin.label` = the pin's name. Every number shown comes from these fields; the browser only formats, converts units and draws.
-- `val(x)`: signed (`+`, true minus `−`), 2 decimals if |x| < 1 else 1 (today's `fmtNum`), a no-break space, then the unit. A value in `t.units` is shown in `t.guidance.display.unit` × `display.factor`, then the Units setting (°F ×1.8, inches). A value whose units are `%` stays `%`.
-- `lvl(x)`: the same, unsigned, for absolute levels (`baseline.value`, seasonal highs and lows, raw values). In °F a level is ×1.8 + 32, not ×1.8.
-- `rng(a, b)`: "{val(a)} to {val(b)}" with the sign on both ends and the unit once: "+0.22 to +0.40 °C".
+- `val(x)`: a change or an anomaly, signed (`+`, true minus `−`), rounded as the server's `sig2` (the page's `sig2Text`: 15 §1.1), a no-break space, then the unit. A value in `t.units` is shown in `t.guidance.display.unit` × `display.factor`, then the Units setting (°F ×1.8, inches). A value whose units are `%` stays `%`.
+- `lvl(x)`: unsigned, 2 decimals if |x| < 1 else 1 (`fmtNum`), for absolute levels (`baseline.value`, seasonal highs and lows, raw values). The result of a subtraction shown with its levels (step 2's working) keeps these decimals, and a multiplication keeps its factors' full digits, so a visitor can redo them. In °F a level is ×1.8 + 32, not ×1.8.
+- `rng(a, b)`: both ends to the same decimals (`spanText`), the sign on both and the unit once: "+0.22 to +0.40 °C".
 - `M(YYYY-MM)` = "December 2025"; `Mo(…)` = "Dec 2025"; `Y(…)` = "2025"; `D(YYYY-MM-DD)` = "22 November 2026".
 - `{measure}` = "air temperature", "the hottest day of the month", "rain", "sea level", "water storage". `{name}` = the window name ("Air temperature").
 - `{src}` = today's card source text (`SOURCE_PLAIN`, plus " at {t.place.name}" for station sources), e.g. "NASA POWER", "NOAA tide gauge at The Battery".
