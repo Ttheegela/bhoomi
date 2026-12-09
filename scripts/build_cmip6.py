@@ -445,7 +445,7 @@ def pack(stats: dict, checked: dict, rs: list[dict], out: Path) -> list[Path]:
         "publisher": "Instituto de Física de Cantabria (IFCA, CSIC-UC)",
         "version": "Version 2 final (product_version v2.0-final)",
         "doi": "10.20350/digitalCSIC/15492",
-        "record_url": "https://digital.csic.es/handle/10261/332744",
+        "record_url": f"https://doi.org/{CDS['doi']}",  # what visitors open; CSIC's page shows a bot check
         "collection_url": "https://digital.csic.es/handle/10261/280324",
         "licence": "CC-BY-4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/",
         "verification": {

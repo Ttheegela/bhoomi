@@ -51,7 +51,7 @@ def test_model_view_has_the_compact_cmip6_projection():
     p = loop.model_view(PRINCETON)["projection"]
     assert p == {
         "available": True, "kind": "cmip6_atlas", "source": "IPCC AR6 Interactive Atlas, CMIP6 projections",
-        "url": "https://digital.csic.es/handle/10261/332744",
+        "url": "https://doi.org/10.24381/cds.5292a2b0",
         "scenario": "intermediate emissions (SSP2-4.5)", "when": "2041–2060", "baseline": "the 1995–2014 average",
         "range_kind": SPREAD, "baseline_record": "NASA POWER (MERRA-2)"}  # no models_note: code writes it
     assert loop.model_view(CHENNAI)["projection"]["disagree"] == "Models disagree on wetter or drier."

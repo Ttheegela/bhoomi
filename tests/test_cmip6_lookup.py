@@ -95,7 +95,7 @@ def test_no_value_and_unknown_variable_give_none():
 def test_source_is_the_manifest():
     src = at("air_temp", 40.35, -74.66)["source"]
     assert src["dataset_id"] == "doi:10.20350/digitalCSIC/15492"
-    assert src["record_url"] == "https://digital.csic.es/handle/10261/332744"
+    assert src["record_url"] == "https://doi.org/10.24381/cds.5292a2b0"
     assert src["retrieved_from"]["dataset_id"] == "doi:10.24381/cds.5292a2b0"
     assert src["retrieved_from"]["url"] == "https://cds.climate.copernicus.eu/datasets/projections-climate-atlas"
     assert len(src["citation"]) == 4 and src["acknowledgement"].startswith("We acknowledge the World Climate")
