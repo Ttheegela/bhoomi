@@ -10,7 +10,7 @@ import numpy as np
 
 from earthtrends.data.world import reference as _reference  # the world snapshots (D5); tests replace it
 from earthtrends.stats.baseline import MONTH_DAYS, YEAR_MONTHS, baseline, columns, fit, normals_at, num
-from earthtrends.stats.guidance import DISPLAY, guidance_for, q, sig2, signed
+from earthtrends.stats.guidance import DISPLAY, _window, guidance_for, q, sig2, signed
 from earthtrends.stats.guidance import ends as range_ends
 from earthtrends.stats.meaning import UNITS, meaning_for
 from earthtrends.stats.plain import check_text, plain_lines, scenario_lines
@@ -40,8 +40,8 @@ WORLD = {
                   "per": 1, "since": "1993-01", "verb": "rose",
                   "text": "Over the same months, {start} to {end}, global average sea level measured by satellites "
                           "{verb} {w} mm a year. Here: {l} mm a year.",
-                  "short": "This gauge has fewer than 20 years of readings since 1993, so it is not compared with "
-                           "the world average."},
+                  "short": "This gauge has fewer than 20 years of readings in common with the world sea-level record, "
+                           "which covers {span}, so it is not compared with the world average."},
 }
 WORLD_METHOD = "Sen's slope of monthly anomalies, same months for both"
 # Different kinds of record on the two sides, added to world.method after the method itself. NOAAGlobalTemp's land
@@ -333,7 +333,7 @@ def _now(var: str, base: dict, used: list, year, month, idx, xl, units: str) -> 
     end = used[-1]
     return {"value": round(v, 4) + 0.0, "units": units, "kind": "12-month total" if rain else "12-month mean",
             "start": f"{y:04d}-{m + 1:02d}", "end": end, "n": int(sel.sum()),
-            "text": f"{_signed0(sig2(Decimal(repr(v)) * Decimal(k)) + 0)}{'' if unit == '%' else ' '}{unit}",
+            "text": f"{_signed0(sig2(Decimal(repr(v)) * Decimal(k), unit))}{'' if unit == '%' else ' '}{unit}",
             "label": f"the 12 months to {calendar.month_name[int(end[5:7])]} {end[:4]}"}
 
 
@@ -377,8 +377,8 @@ def _signed0(d: Decimal) -> str:
 
 def _headline_rate(var: str, units: str, per_decade: tuple, base_value) -> dict | None:
     """The trend rate in the unit people read, with its 95% range (contract `headline_rate`): value, low and high to
-    3 significant figures; text to 2 (rainfall: the share as guidance.rate shows it); both ends of range_text to the
-    same decimals, enough that they differ. None for rainfall without a 1995-2014 average above zero."""
+    3 significant figures; text as sig2 rounds it (rainfall: the share as guidance.rate shows it) and range_text as
+    ends() does, both with the unit's finest step. None for rainfall without a 1995-2014 average above zero."""
     rain = var == "precip" and units == UNITS["precip"]
     if rain:
         if not base_value or base_value <= 0:
@@ -389,9 +389,9 @@ def _headline_rate(var: str, units: str, per_decade: tuple, base_value) -> dict 
     else:  # a measurement we have no reader's unit for: its own units per decade
         factor, unit, per = Decimal(1), units, "per decade"
     v, lo, hi = (Decimal(repr(float(x))) * factor for x in per_decade)
-    ends, mid = range_ends(lo, hi), sig2(v) + 0
+    ends, mid = range_ends(lo, hi, unit), sig2(v, unit)
     if rain:  # text is the share exactly as guidance.rate works it out, so the two never disagree
-        mid = _rain_share(per_decade[0], base_value).copy_sign(v) + 0
+        mid = _rain_share(per_decade[0], base_value).copy_sign(v)
     gap = "" if unit == "%" else " "
     return {"value": float(_sig(v, 3)), "low": float(_sig(lo, 3)), "high": float(_sig(hi, 3)), "unit": unit,
             "per": per, "text": f"{_signed0(mid)}{gap}{unit} {per}",
@@ -401,11 +401,11 @@ def _headline_rate(var: str, units: str, per_decade: tuple, base_value) -> dict 
 def _rain_share(per_decade, base_value) -> Decimal:
     """A rain rate as a share (%, no sign) of the 1995-2014 average, worked out as guidance.rate does: sig2 of the
     result's 4-decimal slope over that average, so headline_rate.text and guidance.rate.text never disagree."""
-    return sig2(abs(Decimal(repr(round(float(per_decade), 4) + 0.0))) / Decimal(repr(float(base_value))) * 100)
+    return sig2(abs(Decimal(repr(round(float(per_decade), 4) + 0.0))) / Decimal(repr(float(base_value))) * 100, "%")
 
 
 def _plain(d: Decimal) -> str:
-    return ("−" if d < 0 else "") + format(abs(d), "f")
+    return _signed0(d).removeprefix("+")
 
 
 def _world(var: str, monthly: bool, used: list, t, xa, source_id=None, verdict: str = "rising") -> dict:
@@ -423,6 +423,7 @@ def _world(var: str, monthly: bool, used: list, t, xa, source_id=None, verdict: 
         rc = columns(ref)
         ra = _anomalies(rc, baseline(ref), ref["freq"] == "monthly")  # the same rebasing as the local record
         world = {tm: float(v) for tm, v, u in zip(ref["times"], ra, rc[4]) if u}
+        span = _window({"start": max(min(world), cfg["since"]), "end": max(world)})  # "1993 to April 2025"
     except Exception:  # missing or broken reference: say so, never sink the result
         return {**out, "why_none": NO_REFERENCE}
     pick = [k for k, tm in enumerate(used) if tm in world and tm >= cfg["since"]]
@@ -430,12 +431,12 @@ def _world(var: str, monthly: bool, used: list, t, xa, source_id=None, verdict: 
     for k in pick:
         per_year[used[k][:4]] = per_year.get(used[k][:4], 0) + 1
     if sum(c >= YEAR_MONTHS for c in per_year.values()) < WORLD_YEARS:
-        return {**out, "why_none": cfg["short"]}
+        return {**out, "why_none": cfg["short"].format(span=span)}
     tp = t[pick]
     # here: Sen's slope and its 95% range from the same _mk_sen call as the trend, first rounded as slope_per_decade
-    # is (4 decimals per decade), so with the same months it is headline_rate's number; the world: Sen's slope
-    local, local_lo, local_hi = (sig2(Decimal(repr(round(float(v) * 10, 4) + 0.0)) * cfg["per"] / 10)
-                                 for v in _mk_sen(tp, xa[pick], 12)[:3])
+    # is (4 decimals per decade), so with the same months `text` gives headline_rate's number; the world: Sen's slope
+    rates = [Decimal(repr(round(float(v) * 10, 4) + 0.0)) * cfg["per"] / 10 for v in _mk_sen(tp, xa[pick], 12)[:3]]
+    local, local_lo, local_hi = map(sig2, rates)
     wv = np.array([world[used[k]] for k in pick])
     glob = sig2(Decimal(repr(float(np.median(_pair_slopes(tp, wv))) * cfg["per"])))
     start, end = used[pick[0]], used[pick[-1]]
@@ -449,8 +450,8 @@ def _world(var: str, monthly: bool, used: list, t, xa, source_id=None, verdict: 
                                 if m),
             "ratio": ratios[0], "ratio_low": ratios[1], "ratio_high": ratios[2],
             "source": {k: src.get(k) for k in ("name", "dataset_id", "record_url", "retrieved", "method")},  # GIA note
-            "text": cfg["text"].format(verb=cfg["verb"] if glob > 0 else "changed by", w=_plain(glob),
-                                       l=_plain(local), start=start[:4], end=end[:4]),
+            "text": cfg["text"].format(verb=cfg["verb"] if glob > 0 else "changed by", start=start[:4], end=end[:4],
+                                       w=_plain(sig2(glob, cfg["unit"])), l=_plain(sig2(rates[0], cfg["unit"]))),
             "why_none": WORLD_FLAT if moving and not clear else None}
 
 

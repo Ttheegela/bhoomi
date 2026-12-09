@@ -338,7 +338,7 @@ nothingBanned([cb2, cs2]);
 // Sydney, rain: all three show no clear change; the drift line follows the agree line
 var RS = real('sydney_rain_drift', 'Sydney, Australia'), sb2 = recBlock(RS.t, RS.c), ss2 = steps(RS.t, RS.s, RS.c);
 assert.deepStrictEqual(sb2.agree, ['All three records agree: no clear change.', 'Weather models can drift over decades at some places; at this spot NASA POWER has been getting drier relative to the other records.']);
-assert.deepStrictEqual(rowsText(sb2).map(function (r) { return r[3]; }), [MN + '6.6%', MN + '0.78%', '+1.3%']);
+assert.deepStrictEqual(rowsText(sb2).map(function (r) { return r[3]; }), [MN + '6.6%', MN + '0.8%', '+1.3%']);
 assert.ok(ss2[7].short === 'All three agree: no clear change; NASA POWER has been drifting drier' && ss2[7].open === true, ss2[7].short);
 nothingBanned([sb2, ss2]);
 var syd = copy(RS.t); syd.drift.pairs = [{ against: 'era5', rate: -5.66, low: -9.4, high: -1.05 }, { against: 'ghcn', rate: -8.09, low: -14.18, high: -4 }];

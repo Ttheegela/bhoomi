@@ -178,7 +178,8 @@ def test_other_scenarios_and_years(monkeypatch):
 
 def test_rain_model_range_and_the_wetter_end(monkeypatch):
     g = answer(monkeypatch, CHENNAI)
-    assert g["plain"][1] == "The models disagree on wetter or drier: 8 in 10 of them put it between 3% less and 24% more rain."
+    assert g["plain"][0] == ("Around 2050, climate models disagree on wetter or drier here: compared with 1995 to 2014, 8 in "
+                             "10 of them put it between 3% less and 24% more rain, on the intermediate emissions path.")
     assert g["model_range"]["text"] == "between 3% less and 24% more rain than the 1995 to 2014 average"
     assert g["model_range"]["disagree"] is True and isinstance(g["model_range"]["agree"], float)
     assert g["high_end"]["text"].startswith("The wetter end of the climate models' range for around 2050 on this path "

@@ -152,10 +152,10 @@ def test_male_ocean_cell_note_fits_the_measurement(name, note):
 
 
 @pytest.mark.parametrize("p50, low, high, units, text", [
-    (-0.04, -0.39, 1.05, "degC", "−0.040 °C (range across climate models −0.4 to +1.1 °C)"),
-    (0, -0.02, 0.03, "degC", "0 °C (range across climate models −0.020 to +0.030 °C)"),  # small: 2 figures
+    (-0.04, -0.39, 1.05, "degC", "−0.04 °C (range across climate models −0.4 to +1.1 °C)"),
+    (0, -0.02, 0.03, "degC", "0 °C (range across climate models −0.02 to +0.03 °C)"),  # °C never finer than 0.01
     (-1.26, -2.5, -0.46, "degC", "−1.3 °C (range across climate models −2.5 to −0.5 °C)"),
-    (0.4, -0.2, 12.0, "%", "+0.40% (range across climate models −0.2 to +12.0%)"),  # no end reads 0
+    (0.4, -0.2, 12.0, "%", "+0.4% (range across climate models −0.2 to +12.0%)"),  # no end reads 0
     (-5.25, -10.5, 1.0, "%", "−5.3% (range across climate models −11 to +1%)"),  # half away from zero
 ])
 def test_spread_text_rounds_like_headline_rate(p50, low, high, units, text):

@@ -5,7 +5,7 @@ trend (spec D1); the world comparison it reads is the result's own `world` (D5).
 
 import calendar
 import math
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Context, Decimal
 
 from earthtrends.stats.meaning import UNITS, about
 
@@ -17,6 +17,8 @@ DISPLAY = {"sea_level": ("cm", "0.1"), "air_temp": ("°C", "1"), "air_temp_max":
            "precip": ("mm a year", "365.25"), "water_storage": ("cm", "1")}  # levels; rates may differ (RATE)
 # Rates in headline_rate's units: sea level mm a year (the world's unit), water storage cm of water a year.
 RATE = {"sea_level": ("mm", "0.1", "a year"), "water_storage": ("cm", "0.1", "of water a year")}
+FINEST = {"°C": -2, "%": -1}  # powers of ten: text never shows °C finer than 0.01 or % finer than 0.1
+WIDE = Context(prec=400)  # any float fits to a whole unit; the default 28 digits raise on 1e30
 MIN_YEARS = {"water_storage": 10}  # years of record to state a fact, as D6's trend minimum (GRACE 10)
 MIN_YEARS_OTHER = 20
 
@@ -45,11 +47,17 @@ def _dec(v) -> Decimal | None:
     return Decimal(repr(float(v)))
 
 
-def sig2(d: Decimal) -> Decimal:
-    """2 significant figures, half away from zero. 0 stays 0."""
+def _finest(unit: str) -> float:
+    """The power of ten of the finest step shown in this unit ("°C per decade" counts as °C); -inf: no limit."""
+    return next((e for u, e in FINEST.items() if u in unit), -math.inf)
+
+
+def sig2(d: Decimal, unit: str = "") -> Decimal:
+    """2 significant figures, half away from zero, but never coarser than a whole unit (103.6 -> 104). Text also passes
+    its unit, and then never goes finer than FINEST (0.091 °C -> 0.09, 0.30% -> 0.3); numeric fields pass none."""
     if not d:
         return Decimal(0)
-    return d.quantize(Decimal(1).scaleb(d.adjusted() - 1), rounding=ROUND_HALF_UP)
+    return _at(d, max(min(d.adjusted() - 1, 0), _finest(unit)))
 
 
 def q(d: Decimal, places: str) -> Decimal:
@@ -57,15 +65,15 @@ def q(d: Decimal, places: str) -> Decimal:
 
 
 def _at(d: Decimal, exp: int) -> Decimal:
-    return d.quantize(Decimal(1).scaleb(exp), rounding=ROUND_HALF_UP) + 0
+    return d.quantize(Decimal(1).scaleb(exp), rounding=ROUND_HALF_UP, context=WIDE) + 0
 
 
-def ends(lo: Decimal, hi: Decimal) -> tuple[Decimal, Decimal]:
+def ends(lo: Decimal, hi: Decimal, unit: str = "") -> tuple[Decimal, Decimal]:
     """A range's two ends to the same decimals, as headline_rate.range_text shows them (and the page's spanText): the
-    larger end to 2 significant figures, then more decimals until the ends differ and neither non-zero end shows as 0
-    (a clear rise is never "0 to +11"). Half away from zero."""
-    exp = sig2(max(abs(lo), abs(hi))).as_tuple().exponent if (lo or hi) else 0
-    while exp > -6 and (lo != hi and _at(lo, exp) == _at(hi, exp) or any(v and not _at(v, exp) for v in (lo, hi))):
+    larger end as sig2 rounds it, then more decimals until the ends differ and neither non-zero end shows as 0 (a
+    clear rise is never "0 to +11"), stopping at the unit's FINEST step. Half away from zero."""
+    exp, least = sig2(max(abs(lo), abs(hi)), unit).as_tuple().exponent if (lo or hi) else 0, max(-6, _finest(unit))
+    while exp > least and (lo != hi and _at(lo, exp) == _at(hi, exp) or any(v and not _at(v, exp) for v in (lo, hi))):
         exp -= 1
     return _at(lo, exp), _at(hi, exp)
 
@@ -187,14 +195,15 @@ def _rules(g: dict, result: dict, var, factor: Decimal, mean, world: dict, ratio
         return f"No clear change ({span}; 95% range {full})." if span and full else f"No clear change{when}."
 
     unit, per_unit, per = RATE.get(var, (g["display"]["unit"], factor, "every 10 years"))
-    rate = sig2(slope * Decimal(per_unit)) + 0
-    g["rate"] = {"value": float(rate), "unit": unit, "text": f"{signed(rate)} {unit}", "per": per, "note": None}
+    rate = slope * Decimal(per_unit)
+    g["rate"] = {"value": float(sig2(rate)), "unit": unit, "text": f"{signed(sig2(rate, unit))} {unit}", "per": per,
+                 "note": None}
     if var == "precip":  # the big number is the share; the mm a year (as in meaning) goes in the note
         down = verdict == "falling"
-        share = sig2(abs(slope) / mean * 100) * (-1 if down else 1)
+        share = abs(slope) / mean * 100 * (-1 if down else 1)
         mm = Decimal(about(abs(slope * factor)))
         more = "less" if down else "more"
-        g["rate"] = {"value": float(share), "unit": "%", "text": f"{signed(share)}%",
+        g["rate"] = {"value": float(sig2(share)), "unit": "%", "text": f"{signed(sig2(share, '%'))}%",
                      "per": f"{more} rain every 10 years",
                      "note": {"value": float(-mm if down else mm), "unit": "mm", "text": f"about {mm:f} mm {more} a year"}}
 
@@ -205,11 +214,14 @@ def _rules(g: dict, result: dict, var, factor: Decimal, mean, world: dict, ratio
     # the whole record; they can differ): the comparison. A zero ratio says nothing: the rate.
     if var in THAN and ratio and (ratio > 0) == up:
         if up:
-            rng = f"; 95% range {_num(r_lo)} to {_num(r_hi)} times" if None not in (r_lo, r_hi) else ""
-            return f"Rising about {_num(ratio)} times as fast as {THAN[var]} ({window}{rng})."
+            rng = f"95% range {_num(r_lo)} to {_num(r_hi)} times" if None not in (r_lo, r_hi) else ""
+            if rng and r_lo <= 1 <= r_hi:  # judged as shown: the range does not tell the two rates apart
+                return (f"Rising at a pace not clearly different from {THAN[var]} ({window}; about {_num(ratio)} times "
+                        f"as fast, {rng}).")
+            return f"Rising about {_num(ratio)} times as fast as {THAN[var]} ({window}{rng and '; ' + rng})."
         wr, wu = _dec(world.get("world_rate")), world.get("unit")
         if wr is not None and isinstance(wu, str):  # a negative ratio: falling here while the world rose (Juneau)
-            return f"Falling here, while {THAN[var]} rose {_num(sig2(wr))} {wu} over the same years ({window})."
+            return f"Falling here, while {THAN[var]} rose {_num(sig2(wr, wu))} {wu} over the same years ({window})."
     text, rng = _headline(result, var)
     word = "Rising" if up else "Falling"
     if not text:

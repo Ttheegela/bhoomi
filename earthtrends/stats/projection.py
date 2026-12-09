@@ -214,7 +214,7 @@ def _mm(v: float) -> int:
 
 
 def _cm(mm: int) -> str:
-    """mm -> signed cm to 2 significant figures: 80 -> "+8.0 cm", 358 -> "+36 cm"."""
+    """mm -> signed cm as sig2 rounds it: 80 -> "+8.0 cm", 358 -> "+36 cm", 1036 -> "+104 cm"."""
     d = sig2(Decimal(mm) / 10)
     return f"{signed(d) if d else '0'} cm"
 
@@ -317,7 +317,7 @@ def _sign0(d: Decimal) -> str:
 
 def spread_text(p50, low, high, units: str) -> str:
     """"+1.9 °C (range across climate models +1.2 to +2.3 °C)"; rain "+11% (range across climate models −3 to +24%)":
-    the median to 2 significant figures and the range's ends as headline_rate.range_text rounds them, true minus."""
+    the median as sig2 rounds it and the range's ends as headline_rate.range_text rounds them, true minus."""
     u = "%" if units == "%" else " °C"
-    lo, hi = ends(_dec(low), _dec(high))
-    return f"{_sign0(sig2(_dec(p50)))}{u} (range across climate models {_sign0(lo)} to {_sign0(hi)}{u})"
+    lo, hi = ends(_dec(low), _dec(high), u)
+    return f"{_sign0(sig2(_dec(p50), u))}{u} (range across climate models {_sign0(lo)} to {_sign0(hi)}{u})"
