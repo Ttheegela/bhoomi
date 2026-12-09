@@ -120,6 +120,7 @@ var P9 = copy(P); P9.trend.world.ratio = 9.9;
 assert.ok(/ = 9\.9× · /.test(steps(P9.trend, P9.series, pc)[5].work[0]));
 // with the server's own digits, as the fact and the compare table print them: 0.75 stays 0.75, 1.0 stays 1.0
 var P75 = copy(P); P75.trend.world.ratio = 0.75; P75.trend.world.ratio_low = 0.5; P75.trend.world.ratio_high = 1.0;
+P75.trend.guidance.fact = 'Rising about 0.75 times as fast as the average for all land areas (1981 to 2025; 95% range 0.5 to 1.0 times).';
 var p75 = steps(P75.trend, P75.series, pc)[5];
 assert.ok(p75.work[0].indexOf(' = 0.75× · 0.5 to 1.0 times (95% range) · ') > 0 && / \(0\.75×\)$/.test(p75.short), p75.work[0] + ' | ' + p75.short);
 assert.ok(worldParts(P75.trend, false).ratio === '0.75×' && worldParts(P75.trend, false).range === '0.5 to 1.0');
@@ -266,9 +267,10 @@ RV.trend.source.version = '2.1';
 assert.ok(steps(RV.trend, RV.series, rvc)[8].words[0].list[0].text.indexOf(', version 2.1. ') > 0);
 // step 6, sea level: satellites vs a gauge against the land, in plain words (the owner's domain review)
 var SEA6 = 'Satellites measure the height of the sea surface itself. The tide gauge measures the sea against the land, so if the land here is sinking, that adds to the local number.';
-assert.deepStrictEqual(bS[5].words, [B.trend.world.text, SEA6]);
+function W6(d, last) { return [d.trend.world.text].concat(worldParts(d.trend, false).near ? [d.trend.guidance.fact] : [], [last]); } // the server's sentence on the pace, where it has one
+assert.deepStrictEqual(bS[5].words, W6(B, SEA6));
 var KS = load('kolkata_sea_level_fitted'); assert.strictEqual(KS.trend.source.id, 'psmsl');
-assert.strictEqual(steps(KS.trend, KS.series, ctx(KS, 'Kolkata'))[5].words[1], SEA6);
+assert.strictEqual(steps(KS.trend, KS.series, ctx(KS, 'Kolkata'))[5].words.slice(-1)[0], SEA6);
 // no "land rebound" anywhere; "isostatic" only inside the API's world-method line, which stays as given
 all(B, bc).forEach(function (x) { assert.ok(!/land rebound/i.test(x), x); assert.ok(!/isostatic/i.test(x) || x === bS[5].work[3], x); });
 // contract: a world figure that did not rise (available, why_none set) prints why_none in step 6, with no ratio
@@ -325,11 +327,11 @@ assert.deepStrictEqual(card(R0.trend, false).world, Object.assign({ text: 'Since
 // step 6, air temperature: the world figure is station-based; a model source says the two are measured differently
 var AIR6 = 'The world figure is built from weather stations on land.', MOD6 = ' The number here comes from a weather model, so the two are measured in different ways.';
 assert.strictEqual(P.trend.source.id, 'power');
-assert.deepStrictEqual(pS[5].words, [P.trend.world.text, AIR6 + MOD6]);
+assert.deepStrictEqual(pS[5].words, W6(P, AIR6 + MOD6));
 var PE = copy(P); PE.trend.source.id = 'era5';
-assert.strictEqual(steps(PE.trend, PE.series, pc)[5].words[1], AIR6 + MOD6);
+assert.strictEqual(steps(PE.trend, PE.series, pc)[5].words.slice(-1)[0], AIR6 + MOD6);
 var RG = load('riverside_no_baseline'); assert.strictEqual(RG.trend.source.id, 'ghcn');
-assert.deepStrictEqual(steps(RG.trend, RG.series, ctx(RG, 'Riverside'))[5].words, [RG.trend.world.text, AIR6]);
+assert.deepStrictEqual(steps(RG.trend, RG.series, ctx(RG, 'Riverside'))[5].words, W6(RG, AIR6));
 assert.strictEqual(readout(B.trend, B.series, bc, B.series.times.length - 1).slice(-13), ' Preliminary.');
 clean(B, bc);
 // a fitted baseline, and a long record whose rounded headline rate would not add up: the sum still does
