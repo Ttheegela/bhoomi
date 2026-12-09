@@ -17,7 +17,7 @@ DISPLAY = {"sea_level": ("cm", "0.1"), "air_temp": ("°C", "1"), "air_temp_max":
            "precip": ("mm a year", "365.25"), "water_storage": ("cm", "1")}  # levels; rates may differ (RATE)
 # Rates in headline_rate's units: sea level mm a year (the world's unit), water storage cm of water a year.
 RATE = {"sea_level": ("mm", "0.1", "a year"), "water_storage": ("cm", "0.1", "of water a year")}
-FINEST = {"°C": -2, "%": -1}  # powers of ten: text never shows °C finer than 0.01 or % finer than 0.1
+FINEST = {"°C": -2, "%": -1}  # powers of ten: text stops at 0.01 °C and 0.1%, unless a non-zero number would read 0
 WIDE = Context(prec=400)  # any float fits to a whole unit; the default 28 digits raise on 1e30
 MIN_YEARS = {"water_storage": 10}  # years of record to state a fact, as D6's trend minimum (GRACE 10)
 MIN_YEARS_OTHER = 20
@@ -52,12 +52,16 @@ def _finest(unit: str) -> float:
     return next((e for u, e in FINEST.items() if u in unit), -math.inf)
 
 
+def _step(d: Decimal, unit: str) -> int:
+    """The power of ten a non-zero d is rounded to: 2 significant figures, at most a whole unit, at least FINEST."""
+    return max(min(d.adjusted() - 1, 0), _finest(unit))
+
+
 def sig2(d: Decimal, unit: str = "") -> Decimal:
     """2 significant figures, half away from zero, but never coarser than a whole unit (103.6 -> 104). Text also passes
-    its unit, and then never goes finer than FINEST (0.091 °C -> 0.09, 0.30% -> 0.3); numeric fields pass none."""
-    if not d:
-        return Decimal(0)
-    return _at(d, max(min(d.adjusted() - 1, 0), _finest(unit)))
+    its unit, and then goes no finer than FINEST (0.091 °C -> 0.09, 0.30% -> 0.3) unless that would read 0 (_shown);
+    numeric fields pass none."""
+    return _shown(d, _step(d, unit)) if d else Decimal(0)
 
 
 def q(d: Decimal, places: str) -> Decimal:
@@ -68,14 +72,22 @@ def _at(d: Decimal, exp: int) -> Decimal:
     return d.quantize(Decimal(1).scaleb(exp), rounding=ROUND_HALF_UP, context=WIDE) + 0
 
 
+def _shown(d: Decimal, exp: int) -> Decimal:
+    """d to 10**exp; a non-zero d that would read 0 there is shown to 1 significant figure instead (0.0041 -> 0.004)."""
+    r = _at(d, exp)
+    return r if r or not d else _at(d, d.adjusted())
+
+
 def ends(lo: Decimal, hi: Decimal, unit: str = "") -> tuple[Decimal, Decimal]:
     """A range's two ends to the same decimals, as headline_rate.range_text shows them (and the page's spanText): the
-    larger end as sig2 rounds it, then more decimals until the ends differ and neither non-zero end shows as 0 (a
-    clear rise is never "0 to +11"), stopping at the unit's FINEST step. Half away from zero."""
-    exp, least = sig2(max(abs(lo), abs(hi)), unit).as_tuple().exponent if (lo or hi) else 0, max(-6, _finest(unit))
+    larger end's step (_step), then more decimals until the ends differ and neither non-zero end shows as 0, stopping at
+    the unit's FINEST step. An end that would still read 0 there gets 1 significant figure of its own, so a clear rise is
+    never "0 to +0.21" but "+0.003 to +0.21". Half away from zero."""
+    top = max(abs(lo), abs(hi))
+    exp, least = _step(top, unit) if top else 0, max(-6, _finest(unit))
     while exp > least and (lo != hi and _at(lo, exp) == _at(hi, exp) or any(v and not _at(v, exp) for v in (lo, hi))):
         exp -= 1
-    return _at(lo, exp), _at(hi, exp)
+    return _shown(lo, exp), _shown(hi, exp)
 
 
 def signed(d: Decimal) -> str:
@@ -140,9 +152,10 @@ def _look_next(var, source) -> list[dict]:
     return [{"label": a, "url": b} for a, b in ((FEMA,) if us else ()) + LOOK_NEXT.get(var, ())]
 
 
-def guidance_for(result: dict, mean: float | None = None) -> dict:
+def guidance_for(result: dict, mean: float | None = None, same_pace: bool = False) -> dict:
     """TrendResult dict (+ its 1995-2014 baseline value, used for precip) -> guidance dict. Pure: no network, no clock.
-    ratio and reference come from result["world"] (null unless world.available)."""
+    ratio and reference come from result["world"] (null unless world.available). same_pace: the ratio's unrounded 95%
+    range includes 1 (world's own ratio_low and ratio_high are rounded, so trend.py decides it)."""
     if not isinstance(result, dict):
         result = {}
     var = result.get("variable")
@@ -161,7 +174,7 @@ def guidance_for(result: dict, mean: float | None = None) -> dict:
          "look_next": _look_next(var, result.get("source")),
          "future_link": _future_link(result.get("place")) if var == "sea_level" else None,
          "disclaimer": DISCLAIMER_PROJECTION if projected else DISCLAIMER}
-    g["fact"] = _rules(g, result, var, Decimal(factor), _dec(mean), world, ratios)
+    g["fact"] = _rules(g, result, var, Decimal(factor), _dec(mean), world, ratios, same_pace)
     return g
 
 
@@ -177,7 +190,7 @@ def _headline(result: dict, var) -> tuple[str | None, str | None]:
     return (text.lstrip("+−") if text else None), rng
 
 
-def _rules(g: dict, result: dict, var, factor: Decimal, mean, world: dict, ratios: tuple) -> str:
+def _rules(g: dict, result: dict, var, factor: Decimal, mean, world: dict, ratios: tuple, same_pace: bool) -> str:
     """Fills g["rate"] and returns the fact: one sentence from the numbers already in headline_rate, world, fit and
     record, ending with the years and the 95% range in brackets."""
     verdict = result.get("verdict")
@@ -215,7 +228,7 @@ def _rules(g: dict, result: dict, var, factor: Decimal, mean, world: dict, ratio
     if var in THAN and ratio and (ratio > 0) == up:
         if up:
             rng = f"95% range {_num(r_lo)} to {_num(r_hi)} times" if None not in (r_lo, r_hi) else ""
-            if rng and r_lo <= 1 <= r_hi:  # judged as shown: the range does not tell the two rates apart
+            if rng and same_pace:  # the range does not tell the two rates apart
                 return (f"Rising at a pace not clearly different from {THAN[var]} ({window}; about {_num(ratio)} times "
                         f"as fast, {rng}).")
             return f"Rising about {_num(ratio)} times as fast as {THAN[var]} ({window}{rng and '; ' + rng})."

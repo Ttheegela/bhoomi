@@ -149,6 +149,7 @@ def compute_trend(series: dict, base: dict | None = None) -> dict:
     have = np.flatnonzero(~np.isnan(x))  # the last valid value, preliminary included
     last = times[have[np.argmax(t[have])]]
     world = _world(var, monthly, used, t[ok], xa[ok], sid, verdict)
+    same_pace = world.pop("same_pace", False)
     # under 100 mm a year (domain review F4), a normal of zero included: why_none says a small change is a large %
     if var == "precip" and base["value"] is not None and base["value"] * 365.25 < RAIN_MIN_MM:
         world.update(text=None, why_none=SCARCE)
@@ -210,7 +211,7 @@ def compute_trend(series: dict, base: dict | None = None) -> dict:
             proj["check"]["text"] = check_text(proj["check"])
     result["plain"] = plain_lines(result)
     try:
-        result["guidance"] = guidance_for(result, base["value"])
+        result["guidance"] = guidance_for(result, base["value"], same_pace)
     except Exception:  # guidance must never sink a result: fall back to the "no guidance rule" object
         result["guidance"] = guidance_for({})
     return result
@@ -435,10 +436,12 @@ def _world(var: str, monthly: bool, used: list, t, xa, source_id=None, verdict: 
     tp = t[pick]
     # here: Sen's slope and its 95% range from the same _mk_sen call as the trend, first rounded as slope_per_decade
     # is (4 decimals per decade), so with the same months `text` gives headline_rate's number; the world: Sen's slope
-    rates = [Decimal(repr(round(float(v) * 10, 4) + 0.0)) * cfg["per"] / 10 for v in _mk_sen(tp, xa[pick], 12)[:3]]
-    local, local_lo, local_hi = map(sig2, rates)
+    slopes = _mk_sen(tp, xa[pick], 12)[:3]
+    rates = [Decimal(repr(round(float(v) * 10, 4) + 0.0)) * cfg["per"] / 10 for v in slopes]
+    local,local_lo, local_hi = map(sig2, rates)
     wv = np.array([world[used[k]] for k in pick])
-    glob = sig2(Decimal(repr(float(np.median(_pair_slopes(tp, wv))) * cfg["per"])))
+    world_slope = float(np.median(_pair_slopes(tp, wv)))
+    glob = sig2(Decimal(repr(world_slope * cfg["per"])))
     start, end = used[pick[0]], used[pick[-1]]
     src = ref.get("source") or {}
     moving = verdict in ("rising", "falling")
@@ -452,7 +455,10 @@ def _world(var: str, monthly: bool, used: list, t, xa, source_id=None, verdict: 
             "source": {k: src.get(k) for k in ("name", "dataset_id", "record_url", "retrieved", "method")},  # GIA note
             "text": cfg["text"].format(verb=cfg["verb"] if glob > 0 else "changed by", start=start[:4], end=end[:4],
                                        w=_plain(sig2(glob, cfg["unit"])), l=_plain(sig2(rates[0], cfg["unit"]))),
-            "why_none": WORLD_FLAT if moving and not clear else None}
+            "why_none": WORLD_FLAT if moving and not clear else None,
+            # not in the API (compute_trend takes it out): the unrounded ratio range includes 1, that is, the world's
+            # rate is inside the local rate's range. 1.04 to 1.98 does not, though it is shown as "1.0 to 2.0"
+            "same_pace": clear and slopes[1] <= world_slope <= slopes[2]}
 
 
 def _where(series: dict) -> str | None:

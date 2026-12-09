@@ -121,22 +121,32 @@ def test_rising_with_a_world_ratio():
         "Rising about 1.5 times as fast as the world average (1999 to 2025).")
 
 
-@pytest.mark.parametrize("ratio,lo,hi,differs", [
-    (0.8, 0.4, 1.3, False), (1.0, 0.9, 1.1, False), (1.5, 1.0, 2.0, False), (0.7, 0.4, 1.0, False),  # ends as shown
-    (1.5, 1.1, 2.0, True), (0.6, 0.3, 0.9, True),
+@pytest.mark.parametrize("slope,lo,hi,shown,differs", [  # mm a year here; the world's rate is 3.0
+    (4.5, 3.12, 5.94, (1.5, 1.0, 2.0), True),  # unrounded 1.04 to 1.98: above 1, though shown as "1.0 to 2.0"
+    (4.5, 2.94, 5.94, (1.5, 1.0, 2.0), False),  # 0.98 to 1.98: the same text, but it includes 1
+    (2.1, 1.2, 2.88, (0.7, 0.4, 1.0), True),  # 0.40 to 0.96
+    (2.1, 1.2, 3.06, (0.7, 0.4, 1.0), False),  # 0.40 to 1.02
+    (2.4, 1.2, 3.9, (0.8, 0.4, 1.3), False), (4.5, 3.6, 6.0, (1.5, 1.2, 2.0), True),
 ])
-def test_a_ratio_range_that_includes_1_claims_no_difference(ratio, lo, hi, differs):
-    assert guidance_for(res(ratio=world(ratio, lo, hi)))["fact"] == (
-        f"Rising about {ratio} times as fast as the world average (1993 to April 2025; 95% range {lo} to {hi} times)."
+def test_a_ratio_whose_unrounded_range_includes_1_claims_no_difference(monkeypatch, slope, lo, hi, shown, differs):
+    monkeypatch.setattr(trend, "_mk_sen", lambda t, x, k: (slope, lo, hi, 0.001, False, False, 0.0))
+    monkeypatch.setattr(trend, "_pair_slopes", lambda t, x: np.array([3.0]))
+    r = trend_of(series("battery_sea_level"))
+    w = r["world"]
+    assert (w["ratio"], w["ratio_low"], w["ratio_high"]) == shown and "same_pace" not in w  # the API's shape is kept
+    ratio, a, b = shown
+    assert r["guidance"]["fact"] == (
+        f"Rising about {ratio} times as fast as the world average (1993 to April 2025; 95% range {a} to {b} times)."
         if differs else f"Rising at a pace not clearly different from the world average (1993 to April 2025; about "
-                        f"{ratio} times as fast, 95% range {lo} to {hi} times).")
+                        f"{ratio} times as fast, 95% range {a} to {b} times).")
 
 
 @pytest.mark.parametrize("x,unit,want", [
     ("99.4", "cm", "99"), ("103.6", "cm", "104"), ("108.8", "cm", "109"), ("36.2", "cm", "36"), ("8.04", "cm", "8.0"),
     ("0.904", "cm", "0.90"), ("-103.6", "", "-104"), ("-0.091", "°C", "-0.09"), ("-0.091", "", "-0.091"),
     ("0.145", "°C per decade", "0.15"), ("1.94", " °C", "1.9"), ("0.30", "%", "0.3"), ("8.74", "%", "8.7"),
-    ("0.04", "%", "0.0"), ("0", "°C", "0"),
+    ("0.0041", "°C", "0.004"), ("-0.0041", "°C", "-0.004"), ("0.005", "°C", "0.01"), ("0.04", "%", "0.04"),  # never "0"
+    ("0.00012", "°C", "0.0001"), ("0", "°C", "0"),
 ])
 def test_sig2_is_never_coarser_than_a_unit_nor_finer_than_the_unit_shows(x, unit, want):
     assert str(guidance.sig2(Decimal(x), unit)) == want
@@ -146,10 +156,20 @@ def test_sig2_is_never_coarser_than_a_unit_nor_finer_than_the_unit_shows(x, unit
     ("76.4", "141.2", "cm", ("76", "141")),  # beside "104": whole cm, not "80 to 140"
     ("-0.352", "0.154", "°C", ("-0.35", "0.15")), ("-0.021", "0.034", "°C", ("-0.02", "0.03")),
     ("0.4", "10.7", "%", ("0.4", "10.7")), ("-0.32", "0.48", "%", ("-0.3", "0.5")),
-    ("0.004", "0.21", "°C", ("0.00", "0.21")),  # the finest step wins over "no non-zero end reads 0"
+    ("0.003", "0.21", "°C", ("0.003", "0.21")), ("-0.21", "-0.003", "°C", ("-0.21", "-0.003")),  # no non-zero end reads 0
+    ("0.04", "10.72", "%", ("0.04", "10.7")), ("-0.004", "0.0006", "°C", ("-0.004", "0.0006")),
+    ("0", "0.21", "°C", ("0.00", "0.21")),  # an end of exactly 0 is 0
 ])
 def test_range_ends_follow_the_same_limits(lo, hi, unit, want):
     assert tuple(map(str, guidance.ends(Decimal(lo), Decimal(hi), unit))) == want
+
+
+def test_a_clear_trends_range_never_starts_at_0():
+    h = trend._headline_rate("air_temp_max", "degC", (0.1065, 0.003, 0.21), None)
+    assert (h["text"], h["range_text"]) == ("+0.11 °C per decade", "+0.003 to +0.21 °C per decade")
+    r = res("air_temp_max", slope=0.1065, lo=0.003, hi=0.21, start="1981-01", end="2025-12", headline=h)
+    assert guidance_for(r)["fact"] == (
+        "Rising about 0.11 °C per decade (1981 to 2025; 95% range +0.003 to +0.21 °C per decade).")
 
 
 def test_now_and_rate_text_stop_at_a_hundredth_of_a_degree():
@@ -212,12 +232,11 @@ def test_no_world_figure_states_the_rate_and_its_range(name, fact):
 
 
 def test_the_design_reviews_strings():
-    """The coordinator's exact strings (design review, 2026-11-22; the Battery's since the scientist review, as its
-    range includes 1): every fact carries its 95% range, the number after the verb has no sign, range ends keep theirs."""
+    """The coordinator's exact strings (design review, 2026-11-22): every fact carries its 95% range, the number after
+    the verb has no sign, range ends keep theirs."""
     battery = res(start="1920-01", end="2025-10", ratio=world(1.5, 1.0, 2.0, "1993-01", "2025-04"), source=COOPS)
     assert guidance_for(battery)["fact"] == (
-        "Rising at a pace not clearly different from the world average (1993 to April 2025; about 1.5 times as fast, 95% "
-        "range 1.0 to 2.0 times).")
+        "Rising about 1.5 times as fast as the world average (1993 to April 2025; 95% range 1.0 to 2.0 times).")
     mumbai = res(slope=9.4, start="1878-01", end="2024-12", headline=hr("+0.94", "+0.7", "+1.2", "mm a year"),
                  ratio={"available": False, "why_none": "This gauge has fewer than 20 years of readings since 1993."})
     assert guidance_for(mumbai)["fact"] == "Rising about 0.94 mm a year (1878 to 2024; 95% range +0.7 to +1.2 mm a year)."
