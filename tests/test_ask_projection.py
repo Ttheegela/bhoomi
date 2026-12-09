@@ -159,6 +159,39 @@ def test_a_follow_up_with_no_lookup_is_no_restart(ask):
     assert a == "Warmer water takes up more room." and ask.fake.starts == ["But why is the sea rising?"]
 
 
+def test_simple_words_after_a_question_about_2100_stay_on_2100(ask):
+    """A reply with no lookup is asked again once, told to keep the earlier year and path."""
+    question, r, path, year = REVIEW[0]
+    ask.load([r], "[GUIDANCE]", extra=wants(year, path))
+    ask.fake.script.insert(0, {"text": "It means higher tides.", "tool_calls": [],
+                               "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost_usd": 0.0}})
+    history = [{"role": "user", "content": question}, {"role": "assistant", "content": "By 2100 ..."}]
+    a = loop.ask("What does that mean? Explain in simple words.", model="fake:m", history=history)["answer"]
+    assert ask.fake.starts[1].endswith("Keep the earlier question's future_year and emissions unless this one names others.")
+    assert ask.fake.script == [] and lead(a) == opening(r, lines(r, path, year))
+
+
+@pytest.mark.parametrize("year", [1990, 2010, 2020, -5, 0, "1990", date.today().year])
+def test_a_year_that_is_not_in_the_future_counts_as_none(ask, year):
+    """"Since 1990" passed as future_year never gives "By 2020, experts project ..."."""
+    for r in (BATTERY, DELHI):
+        assert guidance.for_ask(r, wants(year)) == r  # as with no argument: 2050, no note
+        assert lead(ask("q", [r], "[GUIDANCE]", extra=wants(year, "high")))[:3] == opening(r, lines(r, "high", 2050))
+    assert lead(ask("q", [BATTERY] * 2, "[GUIDANCE]", extra=[wants(year), wants(2100)])) == opening(
+        BATTERY, lines(BATTERY, "intermediate", 2100))  # nor does it add a 2050 line beside a year asked for
+
+
+def test_next_year_is_a_future_one():
+    assert guidance.for_ask(BATTERY, wants(date.today().year + 1))["asked"]["when"].startswith("by 20")
+
+
+def test_2050_is_passed_when_the_question_names_it(ask):
+    """A call without a year adds no line beside one for 2100, so the schema asks for 2050 by name."""
+    assert "Pass 2050 too when the question names it." in loop.TOOLS[1]["parameters"]["properties"]["future_year"]["description"]
+    a = ask("How high in 2050 and 2100?", [BATTERY] * 2, "[GUIDANCE]", extra=[wants(2050), wants(2100)])
+    assert lead(a) == opening(BATTERY, [lines(BATTERY, "intermediate", y)[0] for y in (2050, 2100)])
+
+
 def test_a_path_alone_keeps_2050(ask):
     assert lead(ask("And in the worst case?", [BATTERY], "[GUIDANCE]", extra=wants(path="very high"))) == opening(
         BATTERY, lines(BATTERY, "very high", 2050))

@@ -4,6 +4,7 @@ it. Bad input is a ValueError with a plain message (mcp_server turns it into a T
 lines for the year and emissions path its model passes (for_ask)."""
 
 import re
+from datetime import date
 from decimal import Decimal
 
 from earthtrends.agent import tools
@@ -205,17 +206,20 @@ def _path(emissions) -> tuple[str, bool]:
 def for_ask(r: dict, year, emissions) -> dict | None:
     """get_projection's lines for the `future_year` and `emissions` Ask's model passed, at this detect_trend result's
     place and measurement; None when it passed neither, or there is no projection (the result's own plain lines say
-    why). A year alone keeps the default path, a path alone keeps 2050. One the data don't have is never swapped
-    silently: `note` says what they cover, and line 1 names the nearest there is. The models' note is guidance.note's:
-    `models_note` says whether these lines give a future it belongs to."""
+    why). A year alone keeps the default path, a path alone keeps 2050. A year that isn't after this one ("since 1990")
+    counts as none. One the data don't have is never swapped silently: `note` says what they cover, and line 1 names the
+    nearest there is. The models' note is guidance.note's: `models_note` says whether these lines give a future it
+    belongs to."""
     p = r.get("projection") or {}
+    try:
+        want = int(year or 0)
+        if want <= date.today().year:
+            year, want = None, YEAR
+    except (TypeError, ValueError, OverflowError):  # not a year at all: the note, then 2050
+        want = None
     if not p.get("available") or not (year or emissions):
         return None
     years, covered = (SEA_YEARS, SEA_YEARS_TEXT) if r["variable"] == "sea_level" else (CMIP6_YEARS, CMIP6_YEARS_TEXT)
-    try:
-        want = int(year or YEAR)
-    except (TypeError, ValueError, OverflowError):  # not a year at all: the note, then 2050
-        want = None
     path, known = _path(emissions or "intermediate")
     g = from_result(r, path, _nearest(r, YEAR if want is None else want))
     return {"note": [covered] * (want not in years) + [PATHS_TEXT] * (not known),

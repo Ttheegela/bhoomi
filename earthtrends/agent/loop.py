@@ -54,7 +54,8 @@ SOURCES_Q = re.compile(r"\bsources?\b|\blicen[cs]|\bwhere do(?:es)? (?:the|this|
                        r"|\bdata comes? from\b|\bwhere do you get\b|\bcite\b|\bcitations?\b|\bcredits?\b", re.I)
 SIMPLE = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in prompts.SIMPLE_PHRASES) + r")\b", re.I)
 SIMPLE_LOOKUP = ("\n\nThis asks for simple words: call detect_trend again for the place this question is about (the "
-                 "earlier answer's unless it names another) and its measurement, so every number comes from this turn.")
+                 "earlier answer's unless it names another) and its measurement, so every number comes from this turn. "
+                 "Keep the earlier question's future_year and emissions unless this one names others.")
 # A question about what a word means ("What does 95% range mean?", "What is a tide gauge?") needs no lookup, even in
 # simple words. One that asks about the earlier answer or a place still looks up: "What does that/this/it mean?",
 # "... mean for me/my family/Mumbai?" (no "for" after "mean") and "What does the trend in Delhi mean?" (no
@@ -89,8 +90,8 @@ TOOLS = [
          "source": {"type": "string", "description": "Optional source id; default is the variable's first source."},
          "future_year": {"type": "integer", "description": (
              "The future year the question asks about; leave it out if it asks about none. \"By 2100\" and \"the end of "
-             "the century\" are 2100; \"in 30 years\" is this year plus 30. Not a future year: \"the hottest summer in "
-             "50 years\", \"a school for 2200 students\".")},
+             "the century\" are 2100; \"in 30 years\" is this year plus 30. Pass 2050 too when the question names it. Not "
+             "a future year: \"the hottest summer in 50 years\", \"a school for 2200 students\".")},
          "emissions": {"type": "string", "enum": ["low", "intermediate", "high", "very high"], "description": (
              "The emissions path, only if the question names one. \"The worst case\" is very high, \"the best case\" is "
              "low.")},

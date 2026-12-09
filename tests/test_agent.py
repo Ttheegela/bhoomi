@@ -1538,6 +1538,8 @@ def test_deg_c_written_as_degree_sign(fake, monkeypatch, text, want):
     "Never say that we have no projection, figure or estimate for a year or an emissions path the result shows",
     "with its year in future_year and the emissions path it names, if any, in emissions",
     "keep the earlier future_year and emissions unless it names others",
+    "For each further future year or path it asks about, make one more call, its source the one the user named, else left out.",
+    "once per place, measurement, future year and path, with source left out",
     "the source name and its URL",
     "Pass on every caveat",
     "ask which one they mean",
