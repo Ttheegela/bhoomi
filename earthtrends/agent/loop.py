@@ -287,10 +287,18 @@ def _link(src: dict) -> str:
     return src.get("record_url") or src.get("url") or ""
 
 
+URL = re.compile(r"https?://[^\s)\]>\"',]+", re.I)
+
+
+def _address(url: str) -> re.Pattern:
+    """This one address, however it is written: with or without http(s)://, "www." or a last slash, in any case. Never
+    another page on its host or a longer address: both projections are on doi.org, and two gauges on one NOAA page."""
+    bare = re.sub(r"^https?://(www\.)?", "", url, flags=re.I).rstrip("./;:!?")
+    return re.compile(rf"(?<![\w.-])(?:https?://)?(?:www\.)?{re.escape(bare)}(?![\w-]|[/?#&=][\w?#])/?", re.I)
+
+
 def _linked(text: str, url: str) -> bool:
-    """The text has this address: a home page by its host, any other page in full (two records can share a host)."""
-    bare = re.sub(r"^https?://(www\.)?", "", url).rstrip("/").lower()
-    return bare in text.lower()
+    return bool(_address(url).search(text))
 
 
 def _cut(text: str, s: int, e: int, mask: list[bool]) -> None:
@@ -400,9 +408,8 @@ def without_sources(text: str, calls: list[dict]) -> str:
     """The text with this turn's own addresses (each record's, each projection's, the official resources') and each
     source's name (and the short forms _forms gives) blanked, so a simple-words answer's figures are only the model's
     own: "(Garner et al. 2021)" names a dataset. Any other address keeps its digits."""
-    for u in sorted({u for _, u in record_links(calls) + projection_links(calls)} | set(resources.URLS), key=len,
-                    reverse=True):
-        text = text.replace(u, " ")
+    for u in {u for _, u in record_links(calls) + projection_links(calls)} | set(resources.URLS):
+        text = _address(u).sub(" ", text)
     names = {f for name, _ in record_links(calls) + projection_links(calls) for f in _forms(name)}
     for f in sorted(names, key=len, reverse=True):
         text = re.sub(re.escape(f), " ", text, flags=re.I)
@@ -535,7 +542,8 @@ UNDER_01 = re.compile(r"\bbelow 0\.01(?!\d)", re.I)  # with UNDER_001: allowed o
 
 def _pool(x, out: list[float]) -> list[float]:
     """Every number in the tool results: numeric fields as they are, plus numbers written inside text fields (the
-    "meaning" strings included: check() leaves them out of the results the model got without numbers).
+    "meaning" strings included: check() leaves them out of the results the model got without numbers), but not those
+    of an address ("doi.org/10.24381/..." is no 10.2).
     A rising or falling rate (headline_rate's text, or the slope) also goes in without its sign: the prompt drops it
     after a direction word ("falls by 0.40"). A no-clear-change rate keeps its sign, since no word carries it."""
     if isinstance(x, bool):
@@ -543,7 +551,7 @@ def _pool(x, out: list[float]) -> list[float]:
     elif isinstance(x, (int, float)):
         out.append(float(x))
     elif isinstance(x, str):
-        out += [float(s) * (-1 if sign else 1) for sign, s in NUM.findall(CODES.sub(" ", x))]
+        out += [float(s) * (-1 if sign else 1) for sign, s in NUM.findall(CODES.sub(" ", URL.sub(" ", x)))]
     elif isinstance(x, dict):
         for k, v in x.items():
             _pool(v, out)
@@ -557,9 +565,12 @@ def _pool(x, out: list[float]) -> list[float]:
 
 def invented_numbers(answer: str, results: list) -> list[str]:
     """Answer numbers that no tool-result number rounds to at the answer's precision, sign included. Only the
-    slope may appear without its sign (see _pool); a range end must keep its minus. The loop's check and the eval
+    slope may appear without its sign (see _pool); a range end must keep its minus. An address the results give states
+    no number; one they don't give does, so a made-up address is still caught. The loop's check and the eval
     scorer share it."""
     pool = _pool(results, [])
+    for u in set(URL.findall(json.dumps(results, ensure_ascii=False, default=str))):
+        answer = _address(u).sub(" ", answer)
     ps = [r["p_value"] for r in results if isinstance(r, dict) and isinstance(r.get("p_value"), (int, float))]
     for phrase, line in ((UNDER_001, 0.001), (UNDER_01, 0.01)):
         if any(p < line for p in ps):

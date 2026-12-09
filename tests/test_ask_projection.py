@@ -319,6 +319,38 @@ def test_source_links_open_the_record(ask):
         assert f"Source: NOAA CO-OPS tide gauges at {r['place']['name']}, {r['source']['record_url']}." in a
 
 
+def test_both_projections_are_linked_though_they_share_a_host(ask):
+    """AR6 (zenodo) and CMIP6 (Copernicus) are both on doi.org: the one the model leaves out is added."""
+    ar6, cmip6 = (r["projection"]["source"]["record_url"] for r in (BATTERY, PRINCETON))
+    assert ar6 != cmip6 and loop._host(ar6) == loop._host(cmip6)
+    for written in (ar6, cmip6, cmip6.replace("https://", "http://") + "/", ar6.removeprefix("https://")):
+        a = ask("How are the sea in New York and the heat in Princeton changing?", [BATTERY, PRINCETON],
+                f"Both are rising. The futures come from the IPCC ({written}). [GUIDANCE]")
+        assert [len(loop._address(u).findall(a)) for u in (ar6, cmip6)] == [1, 1], written
+
+
+@pytest.mark.parametrize("written,same", [
+    (GAUGE + "8518750", True), (GAUGE.replace("https", "http") + "8518750.", True), ((GAUGE + "8518750").upper(), True),
+    (GAUGE + "85187501", False), (GAUGE + "8531680", False), ("https://tidesandcurrents.noaa.gov/", False)])
+def test_a_record_is_linked_only_by_its_own_address(written, same):
+    assert loop._linked(f"Source: NOAA, {written} and more", GAUGE + "8518750") is same
+    assert loop._linked("See https://psmsl.org", "https://psmsl.org/")
+    assert not loop._linked("See https://psmsl.org/data/obtaining/stations/12.php", "https://psmsl.org/")
+
+
+def test_an_address_gives_the_number_check_nothing():
+    """"doi.org/10.24381/..." let a made-up 10.2 or 10.24 through, and a gauge's id any number that rounds to it."""
+    view = loop.model_view(PRINCETON)
+    url, record = view["projection"]["url"], view["source"]["url"]
+    assert "10.24381" in url and not {10.24381, 10.5281} & set(loop._pool([view], []))
+    for made_up in ("10.2", "10.24", "10.24381"):
+        assert loop.invented_numbers(f"It rose {made_up} °C.", [view]) == [made_up]
+    for said in (url, record, url.removeprefix("https://"), f"{url}/", f"({record})."):
+        assert loop.invented_numbers(f"Source: {said}", [view]) == []  # nor does the answer state one by giving it
+    assert loop.invented_numbers(f"{url} 10.24 °C", [view]) == ["10.24"]
+    assert loop.invented_numbers("See https://example.org/sea/2077.", [view]) == ["2077"]  # no tool gave this address
+
+
 def test_the_agreeing_source_gets_its_record_page():
     page = "https://psmsl.org/data/obtaining/stations/12.php"
     psmsl = {**BATTERY, "source": {**loop.SOURCES["psmsl"], "record_url": page}}

@@ -126,7 +126,7 @@ def test_princeton(mcp_client, monkeypatch):
         "to 2014 average; 9 in 10 models are at or below it.")}
     assert g["today_level"] == {"value": 0.239, "units": "degC", "text": "+0.24 °C",
                                 "label": "the 12 months to December 2025", "compared_with": "the 1995–2014 average",
-                                "vs_typical": "about 1.7 °C more than today", "approximate": True}
+                                "vs_typical": None, "approximate": True}  # sea level only (owner, 2026-12-08)
     d = g["details"]
     assert d["baseline"]["record"] == {"id": "power", "name": "NASA POWER (MERRA-2)"}
     assert d["quantiles"] == {"p10": 1.2, "p50": 1.89, "p90": 2.31}
