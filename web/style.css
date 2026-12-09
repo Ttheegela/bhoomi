@@ -458,6 +458,8 @@ thead th { position: sticky; top: 0; background: var(--surface); }
 
 /* narrower windows: the sidebar stacks above the main column, the nav scrolls sideways */
 @media (max-width: 1179px) { .row { grid-template-columns: minmax(0, 1fr); } }
+/* one row still, tighter, so Settings never covers the last tab */
+@media (min-width: 900px) and (max-width: 1023px) { .top { gap: 12px; padding: 0 16px; } .brand { margin-right: 0; } .nav a { padding: 0 8px; } }
 @media (max-width: 899px) {
   :root { --top-h: 117px; } /* brand and Settings on one row, the nav under them */
   .top { height: auto; flex-wrap: wrap; gap: var(--s2) var(--s4); padding: var(--s2) var(--s4); }
