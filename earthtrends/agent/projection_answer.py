@@ -17,8 +17,8 @@ YEAR = 2050
 SEA_YEARS = tuple(range(2020, 2151, 10))
 CMIP6_YEARS = (2030, 2050, 2090)
 SEA_YEARS_TEXT = "Sea-level projections are given for 2020 to 2150, every 10 years."
-CMIP6_YEARS_TEXT = ("Climate-model projections are given for 2030, 2050 and 2090 (the 20-year averages around "
-                    "them).")
+CMIP6_YEARS_TEXT = ("Climate-model projections are given for 2030, 2050 and 2090, each the average of the 20 years "
+                    "around it.")  # no brackets: Ask says it aloud too
 NAMED = {"low": "ssp126", "intermediate": "ssp245", "high": "ssp370", "very high": "ssp585"}
 PATHS = {  # AR6 WGI SPM Box SPM.1, in plain words
     "ssp126": "Low emissions (SSP1-2.6): the world's emissions fall to net zero around or after 2050.",

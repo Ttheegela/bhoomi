@@ -54,6 +54,15 @@ def for_question(r: dict, years: list[int], paths: list[str], past: bool) -> dic
     return {**r, "asked": a} if a else r
 
 
+def for_voice(r: dict) -> dict:
+    """The result for an answer read aloud: its source without record_url, so every link is the short home address (a
+    POWER or Open-Meteo record address is hundreds of characters), and a gauge's name without brackets or a second
+    spelling ("Mumbai / Bombay (Apollo Bandar)" is "Mumbai"). The projection's own link, a DOI, stays."""
+    src, place = r.get("source") or {}, r.get("place") or {}
+    name = re.split(r"\s*[(/]", _s(place.get("name")))[0] or place.get("name")
+    return {**r, "source": {k: v for k, v in src.items() if k != "record_url"}, "place": {**place, "name": name}}
+
+
 def _asked(r: dict) -> dict:
     return r.get("asked") or {}
 

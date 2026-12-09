@@ -283,7 +283,8 @@ def _host(url: str) -> str:
 
 
 def _link(src: dict) -> str:
-    """The address Ask gives for a source: this record's own page (record_url), else the provider's home page."""
+    """The address Ask gives for a source: this record's own page (record_url), else the provider's home page, as in
+    voice (guidance.for_voice takes record_url out)."""
     return src.get("record_url") or src.get("url") or ""
 
 
@@ -1024,7 +1025,7 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
                         try:
                             result, error = run_tool(c["name"], args)
                             if c["name"] == "detect_trend" and isinstance(result, dict):
-                                result = guidance.for_question(result, *wants)
+                                result = guidance.for_question(guidance.for_voice(result) if voice else result, *wants)
                         except Exception as e:  # one broken source must not sink the others' results
                             # Type only: the message or traceback can carry a provider URL with coordinates.
                             log.error("Tool %s failed (%s)", c["name"], type(e).__name__)

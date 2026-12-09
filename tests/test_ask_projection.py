@@ -3,12 +3,15 @@ past, the page's rates, each record's own page, and places whose records cover d
 fake that calls only detect_trend, as the live one did. The records are made up (tests/fixtures/rework); the projections
 are the real AR6 and CMIP6 packs. Offline; every expected figure comes from the code, never typed here."""
 import json
+import re
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from evals import run
-from earthtrends.agent import guidance, loop, projection_answer, providers, tools
+from earthtrends.agent import guidance, loop, projection_answer, providers, ratelimit, tools
+from earthtrends.app import app
 from earthtrends.stats import compute_trend
 from earthtrends.stats.plain import scenario_lines
 from earthtrends.stats.projection import MODELS_NOTE
@@ -59,22 +62,25 @@ def ask(monkeypatch):
         return {"text": text, "tool_calls": list(calls),
                 "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost_usd": 0.0}}
 
-    def go(question, results, *texts, **kw):
-        """One step that calls detect_trend for every result, then the model's replies; every reply must be read."""
+    def load(results, *texts):
+        """One step that calls detect_trend for every result, then the model's replies."""
         by = {tuple(args(r).values()): r for r in results}
         monkeypatch.setattr(tools, "detect_trend", lambda variable, lat, lon, **_: by[variable, lat, lon])
         Fake.script = [step(calls=[{"id": str(i), "name": "detect_trend", "arguments": args(r), "arguments_error": None}
                                    for i, r in enumerate(results)]), *map(step, texts)]
         Fake.starts, Fake.seen = [], []
+
+    def go(question, results, *texts, **kw):
+        load(results, *texts)
         out = loop.ask(question, model="fake:m", **kw)
-        assert Fake.script == []
+        assert Fake.script == []  # every reply was read
         # what the visitor reads passes the loop's and the scorer's own number, period and link checks
         assert loop.invented_numbers(out["answer"], loop.model_results(out["tool_calls"])) == []
         checks = run.check({"id": "x", "question": question, "expect_tool": "detect_trend"}, out)
         assert checks["numbers"] and checks["links"] and checks["source_named"] and checks.get("wording", True), checks
         return out["answer"]
     monkeypatch.setitem(providers.PROVIDERS, "fake", Fake)
-    go.fake = Fake
+    go.fake, go.load = Fake, load
     return go
 
 
@@ -317,6 +323,33 @@ def test_source_links_open_the_record(ask):
     a = ask("Is the sea rising at Sandy Hook or New York?", [SANDY_HOOK, BATTERY], "Both are rising. [GUIDANCE]")
     for r in (SANDY_HOOK, BATTERY):  # one source, two records: two pages, each with its place
         assert f"Source: NOAA CO-OPS tide gauges at {r['place']['name']}, {r['source']['record_url']}." in a
+
+
+MUMBAI = trend("mumbai_sea_level_no_world", {"name": "Mumbai / Bombay (Apollo Bandar)", "lat": 18.9167, "lon": 72.8333})
+
+
+@pytest.mark.parametrize("question,results,said", [
+    ("How hot could Delhi get by 2070? Explain in simple words.", [DELHI], projection_answer.CMIP6_YEARS_TEXT),
+    ("How high could the sea be in Mumbai and New York in 2300 with very low emissions?", [MUMBAI, BATTERY],
+     "The sea level records cover different years, Mumbai 1878 to 2010 and The Battery 1920 to 2025, so their rates "
+     "can't be compared fairly.")])
+def test_a_voice_answer_reads_well_aloud(ask, monkeypatch, question, results, said):
+    """Through /api/ask: with the voice header, short home addresses and code's lines with no symbol or bracket; without
+    it, each record's own page."""
+    monkeypatch.setenv("AGENT_MODEL", "fake:m")
+    answers = []
+    for headers in ({"X-Bhoomi-Voice": "1"}, {}):
+        ratelimit.reset()
+        ask.load(results, "[GUIDANCE]")
+        r = TestClient(app).post("/api/ask", json={"question": question}, headers=headers)
+        assert r.status_code == 200 and ask.fake.script == []
+        answers.append(r.json()["answer"])
+    voice, typed = answers
+    for r in results:
+        s, future = r["source"], r["projection"]["source"]["record_url"]
+        assert f"{s['url']}." in voice and s["record_url"] not in voice and s["record_url"] in typed
+        assert future in voice and future in typed
+    assert said in voice and not re.search(r"[()\[\]/&+<>–—−]|http", "\n".join(lead(voice)))
 
 
 def test_both_projections_are_linked_though_they_share_a_host(ask):
