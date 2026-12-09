@@ -121,7 +121,7 @@ def test_projection_years_and_the_baseline_are_no_wrong_period():
 
 def test_scorer_passes_an_answer_with_the_code_written_projection():
     answer = guidance.lead([ok(PRINCETON)]) + "\n\n" + guidance.fill(
-        "About 0.4 °C warmer every 10 years. Source: NASA POWER (MERRA-2), https://power.larc.nasa.gov/. [GUIDANCE]",
+        f"About 0.4 °C warmer every 10 years. Source: NASA POWER (MERRA-2), {PRINCETON['source']['record_url']}. [GUIDANCE]",
         [ok(PRINCETON)])
     case = {"id": "p", "question": "q", "expect_tool": "detect_trend",
             "must_say": ["8 in 10 climate models", "IPCC projections"],
