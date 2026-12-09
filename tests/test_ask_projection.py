@@ -211,6 +211,55 @@ def test_a_follow_up_keeps_the_year_before_it(question, want):
     assert projection_answer.asked(question, history) == want
 
 
+# ---- get_projection's texts (owner's decisions and the scientist's review, 2026-12) ----
+
+def test_more_than_today_is_for_sea_level_only(ask, monkeypatch):
+    """Air temperature's took one 12-month average from a 20-year one: one year's weather decided it."""
+    for r, said in ((BATTERY, True), (DELHI, False), (trend("chennai_rain"), False), (trend("delhi_hottest_day"), False)):
+        monkeypatch.setattr(tools, "detect_trend", lambda *a, **k: r)
+        g = projection_answer.get_projection(**args(r))
+        assert g["today_level"]["text"] == r["now"]["text"]  # the measured level itself stays
+        assert bool(g["today_level"]["vs_typical"]) is said and ("than today" in json.dumps(g)
+                                                                 or f"than in {r['now']['end'][:4]}" in json.dumps(g)) is said
+    for q in ("How hot could Delhi get?", "How hot could Delhi get by 2090 if emissions are high?"):
+        assert "today" not in ask(q, [DELHI], "[GUIDANCE]") and "today" not in json.dumps(ask.fake.seen[0][0])
+
+
+def test_typical_text_rounds_as_the_plain_line_does(monkeypatch):
+    """Both pass sig2 the unit: a whole unit at 100 or more, never finer than 0.01 °C or 0.1%."""
+    for r, path, year, size in ((SANDY_HOOK, "very high", 2100, "112 cm"), (tiny(PRINCETON, 0.041), "low", 2030, "0.04 °C"),
+                                (tiny(trend("chennai_rain"), 0.34), "low", 2030, "0.3%")):
+        monkeypatch.setattr(tools, "detect_trend", lambda *a, **k: r)
+        g = projection_answer.get_projection(**args(r), scenario=path, year=year)
+        assert g["typical"]["text"].startswith(f"about {size} ") and f"about {size} " in g["plain"][0]
+
+
+def tiny(r, v):
+    """`r` with a middle value of `v` in 2021-2040 on the low path, its models agreeing on the direction."""
+    r = json.loads(json.dumps(r))
+    row = next(s for s in r["projection"]["scenarios"] if s["id"] == "ssp126")
+    row["p50"][0] = v
+    if row["disagree"]:
+        row["disagree"][0] = False
+    return r
+
+
+def test_rain_the_models_disagree_on_gets_no_middle_amount_in_words(ask, monkeypatch):
+    r = trend("chennai_rain")
+    row = next(s for s in r["projection"]["scenarios"] if s["id"] == "ssp245")
+    assert row["disagree"][1] is True
+    monkeypatch.setattr(tools, "detect_trend", lambda *a, **k: r)
+    g = projection_answer.get_projection(**args(r))
+    assert g["typical"]["value"] == row["p50"][1]  # the number stays, its text says what is known
+    assert g["typical"]["text"] == f"climate models disagree on wetter or drier here: 8 in 10 of them put it {g['model_range']['text']}"
+    assert projection_answer.MODELS_DISAGREE in g["plain"][0]
+    row["disagree"][1] = False  # agreed: the amount
+    assert projection_answer.get_projection(**args(r))["typical"]["text"].startswith("about ")
+    row["disagree"][1] = True
+    a = ask("How much rain will Chennai get in 2050?", [r], "[GUIDANCE]")
+    assert lead(a)[0].endswith(lines(r, "intermediate", 2050)[0]) and ask.fake.seen[0][0]["projection"]["disagree"]
+
+
 # ---- a question about the past leads with the past, in the page's units ----
 
 def test_a_question_about_the_past_leads_with_the_past_and_the_total(ask):

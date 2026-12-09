@@ -43,7 +43,7 @@ def total(r: dict) -> str:
         return ""
     k, unit = TOTAL[f["units"]]
     return (f"From {f['start'][:4]} to {f['end'][:4]} the trend adds up to a {'rise' if v > 0 else 'fall'} of about "
-            f"{sig2(abs(Decimal(repr(float(v)))) * Decimal(k)):f}{unit}.")
+            f"{sig2(abs(Decimal(repr(float(v)))) * Decimal(k), unit):f}{unit}.")
 
 
 def for_question(r: dict, years: list[int], paths: list[str], past: bool) -> dict:

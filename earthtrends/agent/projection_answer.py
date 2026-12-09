@@ -10,7 +10,7 @@ from decimal import Decimal
 from earthtrends.agent import tools
 from earthtrends.stats.guidance import DISCLAIMER_PROJECTION, sig2
 from earthtrends.stats.plain import BASE, NB, range_text, scenario_lines, spoken
-from earthtrends.stats.projection import more_than_today  # the readouts' own "more than today"
+from earthtrends.stats.projection import more_than_today  # the readouts' own "more than today": sea level only
 from earthtrends.stats.trend import PROJECTION
 
 YEAR = 2050
@@ -35,6 +35,7 @@ UNIT = {"sea_level": f"{NB}cm", "precip": "%"}  # else °C
 SINCE = f"than the {BASE} average"
 MODEL_KIND = ("range across climate models (10th–90th percentile): 8 in 10 models fall inside it; it shows how much "
               "they agree, not how likely it is")
+MODELS_DISAGREE = "climate models disagree on wetter or drier here"  # the plain line's words (rain)
 KEYS = ("available", "plain", "variable", "measure", "place", "when", "scenario", "typical", "likely_range",
         "model_range", "high_end", "today_level", "details", "disclaimer", "why")
 
@@ -45,10 +46,11 @@ def _d(v) -> Decimal:
 
 def _about(variable: str, x, k: Decimal) -> str:
     """"about 36 cm higher than the 1995 to 2014 average" (x in the projection's units, k to display units)."""
-    s = sig2(_d(x) * k)
+    unit = UNIT.get(variable, NB + "°C")
+    s = sig2(_d(x) * k, unit)
     if not s:
         return f"about the same as the {BASE} average"
-    return f"about {abs(s):f}{UNIT.get(variable, NB + '°C')} {WORDS[variable][s < 0]} {SINCE}"
+    return f"about {abs(s):f}{unit} {WORDS[variable][s < 0]} {SINCE}"
 
 
 def _span(variable: str, lo, hi, k: Decimal) -> str:
@@ -130,7 +132,9 @@ def from_result(r: dict, scenario: str | None, year: int) -> dict:
                       "text": _span(variable, at["p10"], at["p90"], k), "kind": MODEL_KIND, "models": models,
                       "agree": None if row["agree"] is None else row["agree"][i],
                       "disagree": None if row["disagree"] is None else row["disagree"][i]}
-            high = {"value": at["p90"], "units": p["units"],
+            if spread["disagree"]:  # rain: the middle value's sign is not agreed on, so its text gives no amount
+                typical["text"] = f"{MODELS_DISAGREE}: 8 in 10 of them put it {spread['text']}"
+            high ={"value": at["p90"], "units": p["units"],
                     "text": f"The {'wetter' if variable == 'precip' else 'high'} end of the climate models' range for "
                             f"around {year} on this path is {_about(variable, at['p90'], k)}; 9 in 10 models are at or "
                             f"below it.",
