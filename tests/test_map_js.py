@@ -133,7 +133,7 @@ eq(blockTip(bs[0], G, false), ['Near 29.0° N, 77.4° E', 'Falling: ' + M + '4.3
   'April 2002 to June 2026 · averaged over about 400 km · GRACE', 'Click for the full answer.']);
 eq(blockTip(bs[1], G, false)[1], 'No clear change: +0.060 cm of water a year, 95% range ' + M + '0.15 to +0.26, which includes no change.');
 eq(blockTip(bs[1], G, false)[0], 'Near 40.0° N, 75.3° W');
-eq(blockTip(bs[2], G, false)[1], 'No clear change: +12 cm of water a year, 95% range ' + M + '330 to +330, which includes no change.');
+eq(blockTip(bs[2], G, false)[1], 'No clear change: +12 cm of water a year, 95% range ' + M + '328 to +328, which includes no change.');
 // 2 significant figures, half away from zero, as the card's headline_rate text
 eq([0.94, 3.04, -13.62, 0, 99.6, -0.004].map(function (x) { return num(x, false, 'mm'); }), ['+0.94', '+3.0', M + '14', '0', '+100', M + '0.0040']);
 eq(rng(-0.004, 11, false, 'mm'), M + '0.004 to +11.000');  // no non-zero end reads 0
@@ -157,8 +157,8 @@ eq(sp(ju).range, rng(-14.07101, -13.18067, true, 'mm') + ' in a year');
 eq([sp(ju).text, sp(ju).range], [M + '0.54 in a year', M + '0.55 to ' + M + '0.52 in a year']);
 // a range with an earthquake step (Ofunato II, 2011) prints its numbers, as the card does (review: no "very wide")
 var of = { name: 'Ofunato II', network: 'psmsl', slope: 8.92411, lo: -1699.3872, hi: 3266.6668, verdict: 'no_clear_change', start: '1965-01', end: '2016-12', years: 52 };
-eq(gaugeTip(of, false)[1], 'No clear change: +8.9 mm a year, 95% range ' + M + '1700 to +3300, which includes no change.');
-eq(gaugeTip(of, true)[1], 'No clear change: +0.35 in a year, 95% range ' + M + '70 to +130, which includes no change.');
+eq(gaugeTip(of, false)[1], 'No clear change: +8.9 mm a year, 95% range ' + M + '1699 to +3267, which includes no change.');
+eq(gaugeTip(of, true)[1], 'No clear change: +0.35 in a year, 95% range ' + M + '67 to +129, which includes no change.');
 // "which includes no change" only for no clear change: a clear verdict's range end can round to 0
 var edge = { lat: 0, lon: 0, area: 1, slope: -0.25, lo: -0.49, hi: 0, v: 'falling' };
 eq(blockTip(edge, G, false)[1], 'Falling: ' + M + '0.25 cm of water a year, 95% range ' + M + '0.49 to 0.');
