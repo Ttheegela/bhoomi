@@ -10,6 +10,7 @@ from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -99,6 +100,14 @@ def test_the_rules_dates_and_caveats_on_the_cards():
     first, last = re.search(r"\.(\d{6})_(\d{6})_", grace.ZIP).groups()
     assert (f"Our copy runs from {month(first[:4] + '-' + first[4:])} to {month(last[:4] + '-' + last[4:])} and was made on "
             f"{day(grace.RETRIEVED)}.") in card("grace")[0]
+    # only while the provider's page lists a file that ends later than ours, the card says which months it adds
+    newest = re.search(r"_(\d{6})_", check_links.GRACE_LISTED).group(1)
+    if newest > last:
+        added = calendar.month_name[int(last[4:]) % 12 + 1]  # the month after our last
+        assert (f"NASA GSFC's page now lists a newer file that adds {added} to {month(newest[:4] + '-' + newest[4:])}."
+                ) in card("grace")[0]
+    else:
+        assert "newer file" not in card("grace")[0]
 
 
 def test_era5_card_open_meteo_part():
@@ -138,7 +147,10 @@ def test_projection_cards_print_their_manifests(cid, mod, name, version):
     text, hrefs = card(cid)
     version = version or m["version"]
     shown = version if cid == "atlas" else f"version {version}"
-    assert f"Named in answers: {name} · ID: doi:{m['doi']} · {shown}" in text and f"https://doi.org/{m['doi']}" in hrefs
+    assert f"Named in answers: {name} · ID: doi:{m['doi']} · {shown}" in text
+    # the link a visitor opens: the Atlas's is its Copernicus page, the one answers give (its DOI's own page shows a bot check)
+    assert (m["record_url"] if cid == "atlas" else f"https://doi.org/{m['doi']}") in hrefs
+    assert cid != "atlas" or f"https://doi.org/{m['doi']}" not in hrefs
     licence = m["licence"].replace("-", " ")  # "CC-BY-4.0", as the page writes it
     assert f"Licence {licence}, the licence of" in text and m["licence_url"] in hrefs
     assert f"version {version}, {licence}." in text  # the credit line
@@ -207,6 +219,58 @@ def test_links_checked_line_and_stamp(tmp_path, monkeypatch):
         out = p.read_text(encoding="utf-8")
         assert "Links checked on 5 January 2027." in out
         assert check_links.CHECKED.sub("", out) == check_links.CHECKED.sub("", page)  # nothing else changed
+
+
+@pytest.mark.parametrize("status, landed, fails", [
+    (403, "https://earthdata.nasa.gov/data/catalog/x", False), (404, "https://earthdata.nasa.gov/data/catalog/x", True),
+    (502, "https://www.earthdata.nasa.gov/data/catalog/x", True), (403, "https://digital.csic.es/handle/x", True)])
+def test_link_check_lets_through_only_a_403_from_browser_only_hosts(monkeypatch, status, landed, fails):
+    """A DOI redirects, so the host that answered counts, not the host in the link."""
+    for name in ("rows", "failed", "unread"):
+        monkeypatch.setattr(check_links, name, [])
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(status, request=httpx.Request("GET", landed)))
+    check_links.check("a link", "https://doi.org/10.1/x", ["its title"])
+    assert check_links.failed == (["a link"] if fails else []) and check_links.rows[0][2] == status
+    assert check_links.unread == ([] if fails else ["https://doi.org/10.1/x"])
+    assert fails or "not read" in check_links.rows[0][3]
+
+
+def test_link_check_fails_a_bot_page_that_answers_200(monkeypatch):
+    for name in ("rows", "failed", "unread"):
+        monkeypatch.setattr(check_links, name, [])
+    bot = "<title>Making sure you&#39;re not a bot!</title>"  # as digital.csic.es serves it
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, text=bot, request=httpx.Request("GET", url)))
+    check_links.check("sources pages", "https://example.test/", [])  # a check of the status only
+    assert check_links.failed == ["sources pages"] and "bot check" in check_links.rows[0][3]
+
+
+@pytest.mark.parametrize("refused, flags, stamped", [
+    (True, [], False), (True, ["--opened-in-browser"], True), (False, [], True)])
+def test_stamp_refuses_while_a_link_is_unread(tmp_path, monkeypatch, refused, flags, stamped):
+    """The whole script with a fake network: Earthdata refuses scripts or not, every other page opens and names its record."""
+    page = tmp_path / "index.html"
+    page.write_text('<a href="https://doi.org/10.5067/GMSLM-TJ152">x</a> Links checked on 1 January 2000.', encoding="utf-8")
+    titles = ("ERA5 hourly data on single levels, Gridded dataset underpinning the Copernicus Interactive Climate Atlas, GHCN, "
+              "Global Land Average Temperature, MERGED_TP_J1_OSTM_OST_GMSL_ASCII_V52, "
+              "Gridded monthly climate projection dataset underpinning the IPCC AR6 Interactive Atlas")
+
+    def get(url, **kw):
+        earthdata = "earthdata.nasa.gov" in url or "GMSLM" in url  # the page itself, or the DOI that redirects to it
+        landed = httpx.Request("GET", "https://earthdata.nasa.gov/x" if earthdata else url)
+        return httpx.Response(403 if earthdata and refused else 200, text=titles, request=landed)
+
+    for name, value in (("rows", []), ("failed", []), ("unread", []), ("PLACES", {}), ("PAGES", [page])):
+        monkeypatch.setattr(check_links, name, value)
+    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr("sys.argv", ["check_links.py", "--stamp", *flags])
+    if stamped:
+        check_links.main()
+    else:
+        with pytest.raises(SystemExit) as e:
+            check_links.main()
+        src = world.reference("gmsl")["source"]
+        assert str(e.value).endswith(f"add --opened-in-browser: {src['record_url']}, https://doi.org/{src['dataset_id'][4:]}")
+    assert ("Links checked on 1 January 2000." in page.read_text(encoding="utf-8")) is not stamped
 
 
 def test_link_check_covers_every_outbound_link():

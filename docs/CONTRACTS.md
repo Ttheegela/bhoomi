@@ -172,7 +172,7 @@ From the IPCC AR6 Interactive Atlas's CMIP6 monthly data (`earthtrends/data/cmip
 "projection": {
   "available": true,
   "kind": "cmip6_atlas",
-  "source": {"name": "IPCC AR6 Interactive Atlas, CMIP6 projections", "dataset_id": "doi:10.20350/digitalCSIC/15492", "version": "v2.0-final", "record_url": "https://digital.csic.es/handle/10261/332744",
+  "source": {"name": "IPCC AR6 Interactive Atlas, CMIP6 projections", "dataset_id": "doi:10.20350/digitalCSIC/15492", "version": "v2.0-final", "record_url": "https://doi.org/10.24381/cds.5292a2b0",
              "retrieved_from": {"name": "Gridded monthly climate projection dataset underpinning the IPCC AR6 Interactive Atlas (Copernicus Climate Data Store)", "dataset_id": "doi:10.24381/cds.5292a2b0", "url": "https://cds.climate.copernicus.eu/datasets/projections-climate-atlas"},
              "licence": "CC BY 4.0", "citation": ["…"], "acknowledgement": "…"},
   "location": {"kind": "land cell", "lat": 40.5, "lon": -74.5, "km": 31, "land_pct": 78, "note": null},
