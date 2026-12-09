@@ -333,9 +333,11 @@ def test_a_later_turn_asking_where_the_data_come_from_has_it(fake, monkeypatch):
 
 
 def test_voice_never_has_it(fake, monkeypatch):
+    home, page = BATTERY["source"]["url"], BATTERY["source"]["record_url"]  # voice gives the model the short address
     first, _ = ask(fake, monkeypatch, "Is the sea going up at the Battery? Explain in simple words.", [BATTERY],
-                   SIMPLE_TEXT + " [GUIDANCE]", voice=True)
-    asked, _ = ask(fake, monkeypatch, "Where does this data come from?", [BATTERY], TEXT, history=HISTORY, voice=True)
+                   SIMPLE_TEXT.replace(page, home) + " [GUIDANCE]", voice=True)
+    asked, _ = ask(fake, monkeypatch, "Where does this data come from?", [BATTERY], TEXT.replace(page, home),
+                   history=HISTORY, voice=True)
     assert SOURCES not in first and SOURCES not in asked
     fake.script = [step("These numbers come from NOAA's tide gauges.")]
     assert SOURCES not in loop.ask("Which sources do you use?", model="fake:m", voice=True)["answer"]
