@@ -26,4 +26,4 @@ You may write `earthtrends/data/`, tests for it in `tests/`, and fixtures in `te
 - Requests run inside a Vercel function (300 s limit, 4.5 MB response limit). Keep each request small: one point or one station, monthly values.
 
 ## Report
-Branch, files changed, last lines of `uv run pytest -q`, one live sample (first 3 values and the source), caveats, and `SI used: <what you did>`.
+Branch, files changed, last lines of `uv run pytest -q`, one live sample (first 3 values and the source) and caveats.

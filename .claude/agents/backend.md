@@ -27,4 +27,4 @@ You may write `earthtrends/stats/`, `earthtrends/agent/`, `earthtrends/app.py`, 
 - Tests never call the LLM or the network: mock the OpenRouter response.
 
 ## Report
-Branch, files changed, last lines of `uv run pytest -q`, an example output for each new function, risks, and `SI used: <what you did>`.
+Branch, files changed, last lines of `uv run pytest -q`, an example output for each new function and risks.
