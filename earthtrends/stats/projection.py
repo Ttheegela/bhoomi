@@ -94,6 +94,7 @@ def sea_level(series: dict, base: dict, now: dict | None) -> dict:
     parts = [{"id": pid, "name": name, **dict(zip(Q[1:4], ar6.values(d["levels"][i, comps.index(c), sd, 1:4, y50])))}
              for c, pid, name in PARTS]
     p50, low, high = (scenarios[sd][k][y50] for k in ("p50", "p17", "p83"))
+    lo_cm, hi_cm = ends(Decimal(low) / 10, Decimal(high) / 10)  # one step for both ends, as the plain lines
     return {
         "available": True,
         "kind": "sea_level_ar6",
@@ -111,7 +112,7 @@ def sea_level(series: dict, base: dict, now: dict | None) -> dict:
             "now": now,
             "by_2050": {"scenario": DEFAULT, "p50": p50, "low": low, "high": high,
                         "range_kind": scenarios[sd]["range_kind"],
-                        "text": f"{_cm(p50)} (likely {_cm(low)[:-3]} to {_cm(high)})"},
+                        "text": f"{_cm(p50)} (likely {_sign0(lo_cm)} to {_sign0(hi_cm)} cm)"},
             "more_than_today": more_than_today("sea_level", p50, now)},
         "check": _check(series, base, now, years, scenarios[sd]),
         "caveat": CAVEAT,

@@ -435,13 +435,14 @@ def _world(var: str, monthly: bool, used: list, t, xa, source_id=None, verdict: 
         return {**out, "why_none": cfg["short"].format(span=span)}
     tp = t[pick]
     # here: Sen's slope and its 95% range from the same _mk_sen call as the trend, first rounded as slope_per_decade
-    # is (4 decimals per decade), so with the same months `text` gives headline_rate's number; the world: Sen's slope
+    # is (4 decimals per decade), so with the same months it is headline_rate's number; the world: Sen's slope. Both are
+    # rounded once, with the unit, so local_rate and world_rate are the numbers `text` and the page show
     slopes = _mk_sen(tp, xa[pick], 12)[:3]
-    rates = [Decimal(repr(round(float(v) * 10, 4) + 0.0)) * cfg["per"] / 10 for v in slopes]
-    local,local_lo, local_hi = map(sig2, rates)
+    local, local_lo, local_hi = (sig2(Decimal(repr(round(float(v) * 10, 4) + 0.0)) * cfg["per"] / 10, cfg["unit"])
+                                 for v in slopes)
     wv = np.array([world[used[k]] for k in pick])
     world_slope = float(np.median(_pair_slopes(tp, wv)))
-    glob = sig2(Decimal(repr(world_slope * cfg["per"])))
+    glob = sig2(Decimal(repr(world_slope * cfg["per"])), cfg["unit"])
     start, end = used[pick[0]], used[pick[-1]]
     src = ref.get("source") or {}
     moving = verdict in ("rising", "falling")
@@ -453,8 +454,8 @@ def _world(var: str, monthly: bool, used: list, t, xa, source_id=None, verdict: 
                                 if m),
             "ratio": ratios[0], "ratio_low": ratios[1], "ratio_high": ratios[2],
             "source": {k: src.get(k) for k in ("name", "dataset_id", "record_url", "retrieved", "method")},  # GIA note
-            "text": cfg["text"].format(verb=cfg["verb"] if glob > 0 else "changed by", start=start[:4], end=end[:4],
-                                       w=_plain(sig2(glob, cfg["unit"])), l=_plain(sig2(rates[0], cfg["unit"]))),
+            "text": cfg["text"].format(verb=cfg["verb"] if glob > 0 else "changed by", w=_plain(glob),
+                                       l=_plain(local), start=start[:4], end=end[:4]),
             "why_none": WORLD_FLAT if moving and not clear else None,
             # not in the API (compute_trend takes it out): the unrounded ratio range includes 1, that is, the world's
             # rate is inside the local rate's range. 1.04 to 1.98 does not, though it is shown as "1.0 to 2.0"
