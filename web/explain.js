@@ -25,7 +25,8 @@
   }
   // the finest power of ten a unit is shown to, as the server's FINEST: 0.01 for °C (and °F), 0.1 for %
   function finest(u) { return /^°[CF]/.test(u) ? -2 : u === '%' ? -1 : -Infinity; }
-  // 2 decimals if |x| < 1, else 1, never finer than its unit u allows; a value that would read 0 keeps 1 significant figure
+  // for levels ("24.9 °C") and a subtraction's result (F.dif): 2 decimals if |x| < 1, else 1, never finer than its unit u
+  // allows; a value that would read 0 keeps 1 significant figure. Changes and ranges round as the server's (sig2Text)
   function fmtNum(x, signed, u) {
     var d = Math.min(Math.abs(x) < 1 ? 2 : 1, -finest(u));
     if (x !== 0 && Number(x.toFixed(d)) === 0) d = -pow10(x);
@@ -86,13 +87,15 @@
     return { v: v, unit: unit };
   }
   function withUnit(s, unit) { return unit === '%' ? s + '%' : unit ? s + NB + unit : s; }
-  // val: signed change; lvl: a level; amt: an unsigned size; rng: "+0.22 to +0.40 °C"
+  // val: signed change; lvl: a level; amt: an unsigned size; rng: "+0.22 to +0.40 °C"; dif: the result of a subtraction
+  // shown with its two levels, with their decimals, so a visitor can redo it
   function F(t, imp) {
     return {
-      val: function (x, u) { var c = conv(t, imp, x, u); return withUnit(fmtNum(c.v, true, c.unit), c.unit); },
+      val: function (x, u) { var c = conv(t, imp, x, u); return withUnit(sig2Text(c.v, c.unit), c.unit); },
+      dif: function (x, u) { var c = conv(t, imp, x, u); return withUnit(fmtNum(c.v, true, c.unit), c.unit); },
       lvl: function (x, u) { var c = conv(t, imp, x, u, true); return withUnit(fmtNum(c.v, false, c.unit), c.unit); },
-      amt: function (x, u) { var c = conv(t, imp, x, u); return withUnit(fmtNum(Math.abs(c.v), false, c.unit), c.unit); },
-      rng: function (a, b, u) { var p = conv(t, imp, a, u), q = conv(t, imp, b, u); return withUnit(fmtNum(p.v, true, p.unit) + ' to ' + fmtNum(q.v, true, q.unit), q.unit); },
+      amt: function (x, u) { var c = conv(t, imp, x, u); return withUnit(unsign(sig2Text(c.v, c.unit)), c.unit); },
+      rng: function (a, b, u) { var p = conv(t, imp, a, u), q = conv(t, imp, b, u); return withUnit(spanText(p.v, q.v, q.unit), q.unit); },
       unit: function (u) { return conv(t, imp, 0, u).unit; },
       num: function (x, u, level) { return conv(t, imp, x, u, level).v; },
     };
@@ -131,7 +134,7 @@
     if (!h || typeof h.text !== 'string') { // null only for rain where the 1995-2014 average is zero: the rate in mm a day
       if (oldAnswer(t) || !isNum(t.slope_per_decade) || !isNum(t.ci_low) || !isNum(t.ci_high)) return null;
       var c = function (x) { return conv(t, imp, x, t.units).v; }, cu = conv(t, imp, 0, t.units).unit;
-      return { text: withUnit(fmtNum(c(t.slope_per_decade), true), cu) + ' per decade', range: fmtNum(c(t.ci_low), true) + ' to ' + withUnit(fmtNum(c(t.ci_high), true), cu) + ' per decade',
+      return { text: withUnit(sig2Text(c(t.slope_per_decade), cu), cu) + ' per decade', range: withUnit(spanText(c(t.ci_low), c(t.ci_high), cu), cu) + ' per decade',
         value: c(t.slope_per_decade), low: c(t.ci_low), high: c(t.ci_high), unit: cu, per: 'per decade' };
     }
     var u = normU(h.unit), per = str(h.per), k = imp && RATE_K[u];
@@ -170,17 +173,17 @@
     // readout agree (local_rate is already rounded: -0.0145 would go to -0.015, then -0.02); else local_rate, its only source
     var u = str(w.unit), fit = t.fit || {}, own = isNum(t.slope_per_decade) && w.window.start === fit.start && w.window.end === fit.end;
     var a = wconv(imp, own ? t.slope_per_decade / perDecade(u) : w.local_rate, u), b = wconv(imp, w.world_rate, u), has = isNum(w.ratio) && clearV(t);
-    // near: the server's fact says the pace is not clearly different from the world's. It judges the unrounded range, so the
-    // page never works this out from ratio_low and ratio_high
+    // near: what the server's fact says the pace is "not clearly different from" ("the world average", "the average for all
+    // land areas"), else ''. It judges the unrounded range, so the page never works this out from ratio_low and ratio_high
     return { since: 'Since ' + Y(w.window.start), here: withUnit(sig2Text(a.v, a.unit), a.unit), world: withUnit(sig2Text(b.v, b.unit), b.unit),
-      near: has && /\bnot clearly different from\b/.test(str((t.guidance || {}).fact)),
+      near: (has && /\bnot clearly different from (.+?) \(/.exec(str((t.guidance || {}).fact)) || ['', ''])[1],
       ratio: has ? ratioText(w.ratio) + '×' : '', range: has && isNum(w.ratio_low) && isNum(w.ratio_high) ? ratioText(w.ratio_low) + ' to ' + ratioText(w.ratio_high) : '',
       a: a.v, b: b.v };
   }
   function worldLine(t, imp) {
     var p = worldParts(t, imp);
     return p ? p.since + ': here ' + p.here + ', world ' + p.world
-      + (p.near ? ', a pace not clearly different from the world average (about ' + p.ratio + (p.range ? ', ' + (t.range_kind || '95% range') + ' ' + p.range : '') + ')' : p.ratio ? ' (' + p.ratio + ')' : '') : '';
+      + (p.near ? ', a pace not clearly different from ' + p.near + ' (about ' + p.ratio + (p.range ? ', ' + (t.range_kind || '95% range') + ' ' + p.range : '') + ')' : p.ratio ? ' (' + p.ratio + ')' : '') : '';
   }
   // The card's world line (design 14 §3): the two rates, never the ratio or the years the fact gives, then the world
   // figure's source (src, linked when href). Only sea level and air temperature have one (WSRC).
@@ -537,7 +540,7 @@
     var clear = clearV(t), pct = a.kind === 'percent', yrs = yrsOf(b), url = recordUrl(src), isSea = t.variable === 'sea_level';
     var byYear = isNum(dat.n_years); // rain: the trend runs on calendar years
     // a change is shown like a level (cm for sea level), a rate in its own unit (mm a year): cu is the rate's unit
-    var cu = rconv(imp, 0, fit.units).unit, ch = function (x) { return withUnit(fmtNum(rconv(imp, x, fit.units).v, true, cu), cu); };
+    var cu = rconv(imp, 0, fit.units).unit, ch = function (x) { return withUnit(sig2Text(rconv(imp, x, fit.units).v, cu), cu); };
     var nPre = (s.flags || []).filter(function (x, i) { return x === 'preliminary' && s.values[i] != null; }).length;
     var out = [], h8 = hasOthers(t, ctx), mn = srcIn(t); // h8: step 8 sets other records beside the main one, mn (§8)
 
@@ -579,8 +582,8 @@
       if (k >= 0) {
         var mon = mi(s.times[k]) % 12, v = s.values[k], nrm = b.months[mon], an = a.values[k];
         var sub = function (x) { var q = f.lvl(x, s.units); return q.charAt(0) === MINUS ? '(' + q + ')' : q; }; // "− (−10.6 cm)"
-        s2.work = [pct ? M(s.times[k]) + ': (' + f.lvl(v, s.units) + ' − ' + sub(nrm) + ', the usual ' + MONTHS_LONG[mon] + ') ÷ ' + f.lvl(b.value, s.units) + ', the usual rate = ' + f.val(an, a.units)
-          : M(s.times[k]) + ': ' + f.lvl(v, s.units) + ' − ' + sub(nrm) + ' (the usual ' + MONTHS_LONG[mon] + ') = ' + f.val(an, a.units)];
+        s2.work = [pct ? M(s.times[k]) + ': (' + f.lvl(v, s.units) + ' − ' + sub(nrm) + ', the usual ' + MONTHS_LONG[mon] + ') ÷ ' + f.lvl(b.value, s.units) + ', the usual rate = ' + f.dif(an, a.units)
+          : M(s.times[k]) + ': ' + f.lvl(v, s.units) + ' − ' + sub(nrm) + ' (the usual ' + MONTHS_LONG[mon] + ') = ' + f.dif(an, a.units)];
         if (isSea) s2.work.push("Heights are against the gauge's own zero.");
         s2.fig = true;
       }
@@ -742,7 +745,8 @@
     var x = sig2Text(mm / (imp ? 25.4 : 10));
     return (unsigned ? unsign(x) : x) + NB + (imp ? 'in' : 'cm');
   }
-  function rngc(a, b, imp) { return isNum(a) && isNum(b) ? cmv(a, imp).slice(0, -3) + ' to ' + cmv(b, imp) : 'no value'; } // "+27 to +46 cm"
+  // "+27 to +46 cm", both ends to the same decimals ("+8 to +15 cm")
+  function rngc(a, b, imp) { var k = imp ? 25.4 : 10; return isNum(a) && isNum(b) ? withUnit(spanText(a / k, b / k), imp ? 'in' : 'cm') : 'no value'; }
   function wholeMm(x) { return (x < 0 ? -1 : 1) * Math.round(Math.abs(x)); }
   function atY(p, S, k, Y) { var i = p.years.indexOf(Y), a = S && S[k]; return i >= 0 && Array.isArray(a) && isNum(a[i]) ? a[i] : null; }
 
@@ -852,18 +856,20 @@
       work.push(fx.nowWord + ': the 12 months to ' + M(t.now.end) + ' average ' + fx.now.value + ' compared with ' + bt + '.');
       if (fx.more) work.push('2050, ' + fx.code + ': ' + fx.t50 + ' − ' + sub(fx.now.value) + ' = ' + fx.more + '. Approximate: it takes a 12-month average from a projection.');
     } else work.push('Now: fewer than 10 of the last 12 months have data, so there is no 12-month average to compare.');
-    var rng = function (a, b) { return S0.code + ' (' + str(S0.outer_kind) + ' ' + rngc(a, b, imp) + ')'; };
+    // the 2020 gap and the check keep their mm, so a visitor can redo them: rounded, a level could read "+4.2 cm, outside +4 to +17 cm"
+    var mm = function (x) { var v = x / (imp ? 25.4 : 10); return (v > 0 ? '+' : '') + fixed(v, imp ? 2 : 1); }, cu = NB + (imp ? 'in' : 'cm');
+    var rng = function (a, b) { return S0.code + ' (' + str(S0.outer_kind) + ' ' + (isNum(a) && isNum(b) ? mm(a) + ' to ' + mm(b) + cu : 'no value') + ')'; };
     var cause = ', often because of earthquakes, land rising after the ice age, or a recent surge. Read the projection here with extra care.';
     // the measured level rests on a fitted baseline when fewer than 15 of the 20 baseline years count (QA: New Orleans)
     var fb = (t.baseline || {}).method === 'fitted' ? ' (the baseline here is estimated from the trend)' : '';
     if (isNum(o)) { // check.kind "2019-2021"
-      if (isNum(b20)) work.push("2020: the experts' middle estimate is " + cmv(b20, imp) + '; the measured average for 2019 to 2021 is ' + cmv(o, imp)
-        + '. We plot the projection as published, so the gap of ' + cmv(Math.abs(b20 - o), imp, true) + ' shows on the chart.');
+      if (isNum(b20)) work.push("2020: the experts' middle estimate is " + mm(b20) + cu + '; the measured average for 2019 to 2021 is ' + mm(o) + cu
+        + '. We plot the projection as published, so the gap of ' + unsign(mm(b20 - o)) + cu + ' shows on the chart.');
       var r20 = rng(c.ar6_2020_p05, c.ar6_2020_p95);
-      work.push(c.inside ? 'Check: ' + cmv(o, imp) + fb + " is inside the experts' 2020 range for " + r20 + ', so the record and the projection agree here.'
-        : { bad: true, text: 'Check: ' + cmv(o, imp) + fb + " is outside the experts' 2020 range for " + r20 + ". Some tide gauges fall outside the experts' 2020 range" + cause });
+      work.push(c.inside ? 'Check: ' + mm(o) + cu + fb + " is inside the experts' 2020 range for " + r20 + ', so the record and the projection agree here.'
+        : { bad: true, text: 'Check: ' + mm(o) + cu + fb + " is outside the experts' 2020 range for " + r20 + ". Some tide gauges fall outside the experts' 2020 range" + cause });
     } else if (fx.l12) { // check.kind "latest 12 months": 2019-2021 is too sparse, so the server checks `now` at its mid-year
-      var L = c.latest, lead = 'Check: the latest 12 months' + (t.now && t.now.end ? ' (to ' + M(t.now.end) + ')' : '') + ' are ' + cmv(L.value, imp) + fb;
+      var L = c.latest, lead = 'Check: the latest 12 months' + (t.now && t.now.end ? ' (to ' + M(t.now.end) + ')' : '') + ' are ' + mm(L.value) + cu + fb;
       work.push(c.inside ? lead + ", inside the experts' range for that year under " + rng(L.ar6_p05, L.ar6_p95) + ', so the record and the projection agree here.'
         : { bad: true, text: lead + ", outside the experts' range for that year under " + rng(L.ar6_p05, L.ar6_p95) + ". Some tide gauges fall outside the experts' range" + cause });
     } else work.push(!fx.axis ? 'Check: not possible here. This record has no 1995–2014 average.'
@@ -958,12 +964,15 @@
       loc: p.location || {}, axis: (t.baseline || {}).projection_axis !== false,
       dis: function (i) { return !!(S.disagree && S.disagree[i]); } };
   }
+  var DIS = 'Models disagree on wetter or drier';
   // R3 on the card (design 15 §2)
   function cmCard(fx) {
     var S = fx.S, p50 = S.p50[1], lead = fx.code + ', IPCC AR6 Atlas. ';
+    if (isNum(p50) && fx.dis(1)) return { label: 'Around 2050, ' + fx.name, value: 'Models disagree', per: 'on wetter or drier',
+      line: lead + 'Range across models ' + fx.rng(S.p10[1], S.p90[1]) + ' of the usual yearly rain.' };
     return { label: 'Around 2050, ' + fx.name, value: isNum(p50) ? fx.v(p50) : '—', per: fx.rain && isNum(p50) ? 'of the usual yearly rain' : '',
       line: !isNum(p50) ? lead + 'No value for 2041–2060 here.'
-        : lead + 'Range across models ' + fx.rng(S.p10[1], S.p90[1]) + '.' + (fx.dis(1) ? ' Models disagree on wetter or drier.' : '') };
+        : lead + 'Range across models ' + fx.rng(S.p10[1], S.p90[1]) + '.' };
   }
   // the readout line over the chart, the line under it, the hot-model note and the flags (design 15 §1.2, §1.3)
   function cmRead(t, fx) {
@@ -974,10 +983,12 @@
     var vs = (up && p50 < 0) || (down && p50 > 0) ? !fx.dis(1) && 'Here the records show ' + (fx.rain ? (up ? 'more rain' : 'less rain') : MEASURE[t.variable] + (up ? ' rising' : ' falling'))
       + ', while the climate models project ' + (fx.rain ? (up ? 'less rain' : 'more rain') : 'it ' + (up ? 'falling' : 'rising')) + ' by 2041–2060. The records describe this place since '
       + Y((t.fit || {}).start) + '; the models give a 20-year average for a grid cell about 100 km wide under one emissions path. We show both as they are.' : '';
-    return { b: isNum(p50) ? fx.v(p50) + ' around 2050' : 'No value around 2050',
-      rest: !isNum(p50) ? ws + ': the models have no value for 2041–2060 here.' : ws + ': the 2041–2060 average' + (fx.rain ? ' yearly rain' : '')
-        + ', with a range across climate models (10th–90th percentile) of ' + fx.rng(S.p10[1], S.p90[1]) + '.'
-        + (fx.dis(1) ? ' Models disagree on wetter or drier: ' + pct(S.agree[1]) + ' agree on the direction, under the 80% the IPCC Atlas asks for.' : ''),
+    // rain whose models disagree leads with that and the range, never the middle value (as the box, design 16 §1)
+    return { b: !isNum(p50) ? 'No value around 2050' : fx.dis(1) ? DIS + ' around 2050' : fx.v(p50) + ' around 2050',
+      rest: !isNum(p50) ? ws + ': the models have no value for 2041–2060 here.'
+        : fx.dis(1) ? ws + ': the range across climate models (10th–90th percentile) for the 2041–2060 average yearly rain is ' + fx.rng(S.p10[1], S.p90[1]) + '. '
+          + pct(S.agree[1]) + ' agree on the direction, under the 80% the IPCC Atlas asks for.'
+        : ws + ': the 2041–2060 average' + (fx.rain ? ' yearly rain' : '') + ', with a range across climate models (10th–90th percentile) of ' + fx.rng(S.p10[1], S.p90[1]) + '.',
       sub: (isNum(fx.N) ? 'From ' + fx.N + ' climate models, for ' : 'For ') + cell + '. ' + str(p.caveat) + ' ' + (CM_WHAT[t.variable] || ''), link: null,
       note: str(p.models_note), regional: loc.kind !== 'land cell' ? str(loc.note) : '', vs: vs || '', outside: '', noLow: '' };
   }
@@ -986,9 +997,10 @@
   function winRead(fx, i) {
     var S = fx.S, w = fx.p.windows[i];
     if (!isNum(S.p50[i])) return wtxt(w) + ': the models have no value here.';
-    return wtxt(w) + ', ' + fx.name + ' (' + fx.code + '): ' + fx.v(S.p50[i]) + ', range across climate models ' + fx.rng(S.p10[i], S.p90[i]) + ', ' + S.models[i] + ' models.'
-      + (fx.oth.length ? ' Others: ' + fx.oth.map(function (x) { return scenShort(x) + ' ' + fx.v(x.p50[i]); }).join(', ') + '.' : '')
-      + (fx.dis(i) ? ' Models disagree on wetter or drier (' + pct(S.agree[i]) + ' agree).' : '');
+    var lead = wtxt(w) + ', ' + fx.name + ' (' + fx.code + '): ', tail = 'range across climate models ' + fx.rng(S.p10[i], S.p90[i]) + ', ' + S.models[i] + ' models.';
+    if (fx.dis(i)) return lead + lc1(DIS) + ' (' + pct(S.agree[i]) + ' agree), ' + tail;
+    return lead + fx.v(S.p50[i]) + ', ' + tail
+      + (fx.oth.length ? ' Others: ' + fx.oth.map(function (x) { return scenShort(x) + ' ' + fx.v(x.p50[i]); }).join(', ') + '.' : '');
   }
   // what to draw (num: a change -> the chart's unit): S's boxes, every median, and the y-axis span (p10 to p90 of every
   // scenario in every window, so switching scenarios never moves it)
@@ -1061,7 +1073,7 @@
     else if (fx.now && t.variable === 'air_temp_max') work.push("No “more than today” for the hottest day of the month: one year's hottest days swing more than this change.");
     var ll = latlon(loc);
     return { title: 'What comes next',
-      short: fx.v(p50) + ' around 2050 under ' + fx.name + ' (' + fx.code + '), from ' + fx.N + ' climate models' + (fx.dis(1) ? '; models disagree on wetter or drier' : ''),
+      short: (fx.dis(1) ? DIS : fx.v(p50)) + ' around 2050 under ' + fx.name + ' (' + fx.code + ')' + (fx.dis(1) ? ': range ' + fx.rng(S.p10[1], S.p90[1]) : '') + ', from ' + fx.N + ' climate models',
       words: ['Future values come only from the climate models (CMIP6) behind the IPCC AR6 Atlas.',
         fx.rain ? "We change this place's own 1995–2014 average by the share the models give (the delta method), so raw model values never sit next to the records."
           : "We add the models' change to this place's own 1995–2014 average (the delta method), so raw model values never sit next to the records.",
@@ -1527,11 +1539,12 @@
       if (tl) root.append(sv('line', Object.assign({ class: 's-trend' }, tl))); // the record's trend line on top of the lines
       if (cw) md.dots.forEach(function (q) { root.append(sv('circle', { cx: X(q.x).toFixed(1), cy: Yp(q.v).toFixed(1), r: 3.4, class: 's-year' })); });
       var b50 = cw && cw.sel[1];
-      if (b50 && b50.mid != null && b50.hi != null) { // the card's 2050 number over its box; rain adds "Models disagree" from 600 px
-        var bc = (X(b50.m0) + X(b50.m1)) / 2, dl = b50.dis && !narrow;
-        var ly = cmLabelY(Yp(b50.hi), cw.others.map(function (o) { return o.mids[1]; }).filter(function (v) { return v != null; }).map(Yp), dl ? 8 : 10, dl ? 16 : 0);
-        if (dl) root.append(sv('text', { x: bc, y: ly, 'text-anchor': 'middle', class: 'pc-dis' }, 'Models disagree'));
-        root.append(sv('text', { x: bc, y: dl ? ly - 16 : ly, 'text-anchor': 'middle', class: 'pc-lab' }, fx.v(fx.S.p50[1]) + (narrow ? '' : ', 2041–2060')));
+      if (b50 && b50.mid != null && b50.hi != null) { // the card's 2050 number over its box; "Models disagree" over the range where they do
+        // its lines from the bottom up, 16 px apart; under 600 px "Models disagree" takes two, clear of the record
+        var bc = (X(b50.m0) + X(b50.m1)) / 2, dl = b50.dis, txt = (dl ? fx.rng(fx.S.p10[1], fx.S.p90[1]) : fx.v(fx.S.p50[1])) + (narrow ? '' : ', 2041–2060');
+        var ls = [txt].concat(!dl ? [] : narrow ? ['disagree', 'Models'] : ['Models disagree']);
+        var ly = cmLabelY(Yp(b50.hi), cw.others.map(function (o) { return o.mids[1]; }).filter(function (v) { return v != null; }).map(Yp), dl ? 8 : 10, 16 * (ls.length - 1));
+        ls.forEach(function (x, i) { root.append(sv('text', { x: bc, y: ly - 16 * i, 'text-anchor': 'middle', class: dl && !i ? 'pc-dis' : 'pc-lab' }, x)); });
       }
       var i50 = fm ? fm.years.indexOf(2050) : -1, v50 = i50 < 0 ? null : fm.sel.p50[i50];
       if (v50 != null) { // the card's 2050 number, on its line

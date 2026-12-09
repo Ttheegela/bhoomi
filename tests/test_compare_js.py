@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 
-from earthtrends.stats.guidance import guidance_for
+from earthtrends.stats.guidance import THAN, guidance_for
 
 ROOT = pathlib.Path(__file__).parent.parent
 SRC = (ROOT / "web" / "compare.js").read_text(encoding="utf-8")
@@ -66,7 +66,7 @@ def test_the_world_cell_agrees_with_the_cards_sentence_on_the_pace():
     js = ("global.window = {}; global.document = { addEventListener: function () {} };\n" + SRC
           + "\nvar worldParts = (function () {" + pure + "; return worldParts; })();\n"
           + "console.log(JSON.stringify(" + json.dumps(trends)
-          + ".map(function (t) { return window.TDCompare.worldCell(t, worldParts(t, false)); })));")
+          + ".map(function (t) { var w = worldParts(t, false); return Object.assign({ near: w.near }, window.TDCompare.worldCell(t, w)); })));")
     r = subprocess.run(["node", "-"], input=js, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     want = []
@@ -77,3 +77,5 @@ def test_the_world_cell_agrees_with_the_cards_sentence_on_the_pace():
     cells = json.loads(r.stdout)
     assert [c["l1"] for c in cells] == [a for a, _ in want]
     assert all(c["l2"].startswith(b) for c, (_, b) in zip(cells, want)), cells
+    # step 6 names what the pace is compared with in the server's words (air temperature: land areas, not the world)
+    assert [c["near"] for c in cells] == ["", THAN["sea_level"], "", THAN["air_temp"]]
