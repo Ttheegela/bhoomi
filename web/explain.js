@@ -395,13 +395,16 @@
         if (!yearly) sub = "Each dot is one year's average, compared with " + b.text + '.';
         fu = { link: { text: 'IPCC AR6 Atlas, CMIP6 ↗', href: https((p.source || {}).record_url) },
           tail: ' for ' + (lo.kind === 'land cell' ? 'the 1° grid cell around it' : lo.kind === 'nearest land cell' ? 'the nearest land grid cell' : 'the 1° grid cell here') + '.' };
-        var dw = p.windows.filter(function (w, i) { return fx.dis(i); }).map(wtxt);
+        // rain: a scenario whose models disagree in 2081–2100 gives no middle value, and that comes before the range (§5)
+        var late = p.scenarios.filter(function (x) { return fx.dis(2, x); }), mid = p.scenarios.filter(function (x) { return !fx.dis(2, x); });
+        var nc = function (x) { return x.name + ' (' + x.code + ')'; }, dw = p.windows.filter(function (w, i) { return i < 2 && fx.dis(i); }).map(wtxt);
         // rain: the yearly totals end with the last full year, "Now" is the latest 12 months, so both are named
         summary = ctx.name + ' at ' + place + ', ' + (yearly ? 'yearly totals ' + Y(first) + ' to ' + t.yearly[t.yearly.length - 1].year + (nw ? ', and ' + nw.label + ', with' : ', and')
           : M(first) + ' to ' + M(t.period.end) + ', and') + ' climate-model projections for ' + andList(p.windows.map(wtxt)) + ', all compared with ' + b.text + '.' + trend + nowTxt
-          + ' Middle estimates for 2081–2100: ' + p.scenarios.map(function (x) { return x.name + ' (' + x.code + ') ' + fx.v(x.p50[2]); }).join(', ') + '.'
+          + (mid.length ? ' Middle estimates for 2081–2100: ' + mid.map(function (x) { return nc(x) + ' ' + fx.v(x.p50[2]); }).join(', ') + '.' : '')
+          + (late.length ? ' ' + DIS + ' for 2081–2100 under ' + (mid.length ? andList(late.map(nc)) : 'every scenario') + '.' : '')
           + ' Boxed: the range across climate models for ' + fx.name + ', ' + fx.rng(S.p10[2], S.p90[2]) + ' in 2081–2100.'
-          + (dw.length ? ' Models disagree on wetter or drier for ' + andList(dw) + '.' : '') + preTxt + verdict;
+          + (dw.length ? ' ' + DIS + ' for ' + andList(dw) + (fx.dis(2) ? ' too' : '') + '.' : '') + preTxt + verdict;
       } else {
         fu = { link: { text: (fx.regional ? 'IPCC AR6 regional estimate' : 'IPCC AR6 sea level projections') + ' ↗', href: https((p.source || {}).record_url) },
           tail: ' for ' + (fx.regional ? 'the ' : '') + str(lo.name) + '.', nowWord: fx.nowWord,
@@ -562,7 +565,11 @@
       s2.short = 'No ' + yrs + ' average for each month';
       s2.words = ["This record has too few years from 1995 to 2014 to make each month's average, so this page shows its values as measured."];
     } else {
-      var hi = MONTHS_LONG[sea.high_month - 1], lo = MONTHS_LONG[sea.low_month - 1], swing = f.amt(sea.swing, sea.units), p2;
+      var hi = MONTHS_LONG[sea.high_month - 1], lo = MONTHS_LONG[sea.low_month - 1], p2;
+      // next to its two levels, the swing is the difference of the levels as shown, so a visitor can redo it (44.0 − 24.1 is
+      // 19.9; sea.swing, 19.83, would read 19.8)
+      var l1 = function (x) { return Number(f.num(x, sea.units, true).toFixed(1)); };
+      var swing = LEVELS[t.variable] ? withUnit(fixed(l1(sea.high) - l1(sea.low), 1), f.unit(sea.units)) : f.amt(sea.swing, sea.units);
       if (/ a month$/.test(str(sea.units))) { // rain: monthly totals, "263.4 mm"
         var mo = function (x) { var c = conv(t, imp, x, sea.units); return withUnit(fmtNum(c.v, false), c.unit.replace(/ a month$/, '')); };
         s2.short = 'Wettest in ' + hi + ' (' + mo(sea.high) + '), driest in ' + lo + ' (' + mo(sea.low) + ')';
@@ -962,7 +969,7 @@
       low: false, lc: '', noLow: false, rk: str(S.range_kind), name: str(S.name), Name: cap(str(S.name)), short: scenShort(S), code: str(S.code),
       rain: rain, fmt: fmt, v: v, rng: rng, now: nw, old: old, nowWord: old ? 'Latest' : 'Now', N: (S.models || [])[1],
       loc: p.location || {}, axis: (t.baseline || {}).projection_axis !== false,
-      dis: function (i) { return !!(S.disagree && S.disagree[i]); } };
+      dis: function (i, x) { var d = (x || S).disagree; return !!(d && d[i]); } }; // x: another scenario
   }
   var DIS = 'Models disagree on wetter or drier';
   // R3 on the card (design 15 §2)
@@ -999,8 +1006,10 @@
     if (!isNum(S.p50[i])) return wtxt(w) + ': the models have no value here.';
     var lead = wtxt(w) + ', ' + fx.name + ' (' + fx.code + '): ', tail = 'range across climate models ' + fx.rng(S.p10[i], S.p90[i]) + ', ' + S.models[i] + ' models.';
     if (fx.dis(i)) return lead + lc1(DIS) + ' (' + pct(S.agree[i]) + ' agree), ' + tail;
+    var no = fx.oth.filter(function (x) { return fx.dis(i, x); }).map(scenShort);
+    var o = fx.oth.filter(function (x) { return !fx.dis(i, x); }).map(function (x) { return scenShort(x) + ' ' + fx.v(x.p50[i]); }).join(', ');
     return lead + fx.v(S.p50[i]) + ', ' + tail
-      + (fx.oth.length ? ' Others: ' + fx.oth.map(function (x) { return scenShort(x) + ' ' + fx.v(x.p50[i]); }).join(', ') + '.' : '');
+      + (fx.oth.length ? ' Others: ' + o + (no.length ? (o ? '; ' : '') + 'models disagree for ' + andList(no) : '') + '.' : '');
   }
   // what to draw (num: a change -> the chart's unit): S's boxes, every median, and the y-axis span (p10 to p90 of every
   // scenario in every window, so switching scenarios never moves it)
@@ -1563,9 +1572,10 @@
       }
       // right margin: each drawn median named at its 2100 height, pushed apart, with a leader to its line end
       var i21 = fm ? fm.years.indexOf(2100) : -1, labs = [];
-      if (cw) { // CMIP6: each scenario's 2081-2100 median
-        cw.others.forEach(function (o) { if (o.mids[2] != null) labs.push({ k: o.k, v: o.mids[2], txt: scenShort(o.S) + (narrow ? '' : ' ' + fx.v(o.S.p50[2])) }); });
-        if (cw.sel[2].mid != null) labs.push({ k: cw.k, v: cw.sel[2].mid, on: true, txt: fx.short + (narrow ? '' : ' ' + fx.v(fx.S.p50[2])) });
+      if (cw) { // CMIP6: each scenario's 2081-2100 median; its name only where its models disagree (rain)
+        var l3 = function (x) { return scenShort(x) + (narrow || fx.dis(2, x) ? '' : ' ' + fx.v(x.p50[2])); };
+        cw.others.forEach(function (o) { if (o.mids[2] != null) labs.push({ k: o.k, v: o.mids[2], txt: l3(o.S) }); });
+        if (cw.sel[2].mid != null) labs.push({ k: cw.k, v: cw.sel[2].mid, on: true, txt: l3(fx.S) });
       }
       if (i21 >= 0) {
         fm.others.forEach(function (o) { if (o.p50[i21] != null) labs.push({ k: o.k, v: o.p50[i21], txt: scenShort(o.S) + (narrow ? '' : ' ' + cmv(atY(fx.p, o.S, 'p50', 2100), imp)) }); });

@@ -423,6 +423,16 @@ assert.ok(!c2T.drawn && c2T.endLabel === '' && !/stands at|trend line/.test(c2T.
 
 // Delhi, hottest day: no world figure; the fact, where to look next and the disclaimer like any other card
 var H = load('delhi_hottest_day'), hdc = ctx(H, 'Delhi'), hk = card(H.trend, false), hS = steps(H.trend, H.series, hdc);
+// step 2: the swing is the two levels next to it, subtracted as shown (43.3 − 24.6 = 18.7), in °F too
+assert.strictEqual(hS[1].short, 'Highest in May, lowest in January: a swing of 18.7' + NB + '°C');
+assert.ok(hS[1].words[0].indexOf('43.3' + NB + '°C in May and 24.6' + NB + '°C in January: a seasonal swing of 18.7' + NB + '°C.') > 0, hS[1].words[0]);
+assert.ok(/110\.0\s°F in May and 76\.3\s°F in January: a seasonal swing of 33\.7\s°F\./.test(steps(H.trend, H.series, ctx(H, 'Delhi', true))[1].words[0]));
+// ERA5's Delhi (19.83 rounds to 19.8, 44.0 − 24.1 is 19.9), a swing under 1°, a level under 0
+[[43.98, 24.15, '44.0', '24.1', '19.9'], [27.61, 27.1, '27.6', '27.1', '0.5'], [24.762, -0.132, '24.8', MN + '0.13', '24.9']].forEach(function (x) {
+  var d = copy(H); Object.assign(d.trend.explain.seasons, { high: x[0], low: x[1], swing: x[0] - x[1] });
+  var w = sp0(steps(d.trend, d.series, hdc)[1].words[0]);
+  assert.ok(w.indexOf(x[2] + ' °C in May and ' + x[3] + ' °C in January: a seasonal swing of ' + x[4] + ' °C.') > 0, w);
+});
 assert.strictEqual(hk.world, null);
 assert.strictEqual(hk.fact, H.trend.guidance.fact);
 assert.deepStrictEqual(hk.next, [{ text: 'Your national weather service', href: '' }]);
@@ -1004,6 +1014,20 @@ assert.strictEqual(ccT.summary.indexOf('Rain at Chennai, yearly totals 1981 to 2
 assert.ok(/ Boxed: the range across climate models for intermediate emissions, \+2 to \+35% in 2081–2100\. Models disagree on wetter or drier for 2021–2040 and 2041–2060\. Verdict: rising, clear\.$/.test(ccT.summary), ccT.summary);
 var CCN = copy(CC); CCN.trend.now = null;
 assert.strictEqual(chartText(CCN.trend, CCN.series, ccc).summary.indexOf('Rain at Chennai, yearly totals 1981 to 2025, and climate-model projections for '), 0);
+// §5 rain in 2081–2100: a scenario whose models disagree gives no middle value, and that is said before the range. Sydney: all four
+var CS = load('sydney_rain_drift'), late = function (d) { return chartText(d.trend, d.series, pc2(d, 'X')).summary.replace(/^.*? \(the 12 months to [^)]*\)\./, ''); };
+assert.strictEqual(late(CS), ' Models disagree on wetter or drier for 2081–2100 under every scenario. Boxed: the range across climate models for intermediate emissions, −9.2 to +8.9% in 2081–2100.'
+  + ' Models disagree on wetter or drier for 2021–2040 and 2041–2060 too. Verdict: no clear change.');
+// two of four (Chennai, changed): the others keep their values in the summary and the hover
+var CL = copy(CC), cls4 = CL.trend.projection.scenarios; cls4[0].disagree[2] = cls4[3].disagree[2] = true;
+assert.strictEqual(late(CL), ' Middle estimates for 2081–2100: intermediate emissions (SSP2-4.5) +10%, high emissions (SSP3-7.0) +19%.'
+  + ' Models disagree on wetter or drier for 2081–2100 under low emissions (SSP1-2.6) and very high emissions (SSP5-8.5).'
+  + ' Boxed: the range across climate models for intermediate emissions, +2 to +35% in 2081–2100. Models disagree on wetter or drier for 2021–2040 and 2041–2060. Verdict: rising, clear.');
+var others = function (d) { return winRead(futOf(d.trend, null, false, TODAY), 2).split(' models. ')[1]; };
+assert.strictEqual(others(CC), 'Others: Low +12%, High +19%, Very high +20%.');
+assert.strictEqual(others(CL), 'Others: High +19%; models disagree for Low and Very high.');
+cls4[2].disagree[2] = true;
+assert.strictEqual(others(CL), 'Others: models disagree for Low, High and Very high.');
 assert.strictEqual(cpT.sub, "Each dot is one year's average, compared with the 1995–2014 average.");
 assert.deepStrictEqual(cpT.fu, { link: { text: 'IPCC AR6 Atlas, CMIP6 ↗', href: 'https://doi.org/10.24381/cds.5292a2b0' }, tail: ' for the 1° grid cell around it.' });
 assert.ok(cpT.legend.monthly === "Each year's average" && cpT.ytitle === '°C compared with the 1995–2014 average' && ccT.ytitle === "Each year's rain, % above or below the 1995–2014 average");
@@ -1412,6 +1436,10 @@ assert.deepStrictEqual(ce.map(function (e) { return / dis$/.test(cls(e)); }), [t
 assert.deepStrictEqual(C.els.filter(function (e) { return /^f-win/.test(cls(e)); }).map(function (e) { return / dis$/.test(cls(e)); }), [true, true, false]);
 var ct = C.els.filter(function (e) { return e.tag === 'text'; }).map(function (e) { return e.textContent; });
 assert.ok(ct.indexOf('Models disagree') >= 0 && ct.indexOf('−3 to +24%, 2041–2060') >= 0 && !ct.some(function (x) { return /\+11%/.test(x); }), JSON.stringify(ct));
+// the right edge, 2081-2100: a value where the models agree (Chennai), the name only where they disagree (Sydney, all four)
+var right = function (r) { return r.els.filter(function (e) { return /^pc-r( on)?$/.test(cls(e)); }).map(function (e) { return e.textContent; }); };
+assert.deepStrictEqual(right(C), ['Very high +20%', 'High +19%', 'Low +12%', 'Intermediate +10%']);
+assert.deepStrictEqual(right(run('sydney_rain_drift')), ['Very high', 'Intermediate', 'High', 'Low']);
 // rain reads its years as PR1 does (QA: a shadowed name gave rain the temperature wording)
 assert.ok(C.els.filter(function (e) { return cls(e) === 's-year'; }).length === 45);
 assert.strictEqual(key(C, 'ArrowRight'), readout(C.d.trend, C.d.series, C.c.ctx, 44));
