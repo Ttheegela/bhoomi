@@ -628,12 +628,12 @@
       s4.work.push('Over the record: ' + withUnit(mul, cu) + ' ' + r.per + ' × ' + (dec ? fixed(span / 10, 2) + ' decades' : Number(span.toFixed(3)) + ' years') + ' = ' + ch(fit.change)
         + (f.unit(fit.units) !== cu ? ', which is ' + f.val(fit.change, fit.units) : '') + ' (' + rk + ' ' + f.rng(fit.change_low, fit.change_high, fit.units) + ').');
     }
-    var nw = nowOf(t, imp), fx = futOf(t, ctx.sel, imp, ctx.today), n7 = fx && (!fx.cm || !!fx.more);
-    // with a projection the card's "Now" is explained in step 7 (design 11 §6); without "more than today" (rain, hottest
-    // day) step 7 has no "Now" line, so step 4 keeps PR1's
+    var nw = nowOf(t, imp), fx = futOf(t, ctx.sel, imp, ctx.today), n7 = fx && !fx.cm;
+    // with a sea-level projection the card's "Now" is explained in step 7 (design 11 §6); the others' step 7 has no "Now"
+    // line, so step 4 keeps PR1's
     if (isNum(fit.level_end)) s4.work.push('The trend line ends at ' + f.val(fit.level_end, fit.units) + ' compared with ' + b.text + ', in ' + M(fit.end) + '.'
       + (n7 && nw ? ' The card’s “' + fx.nowWord + '” is the measured average of the last 12 months instead (step 7).' : ''));
-    if (nw && !n7) s4.work.push('The card’s “Now”, ' + nw.value + ', is ' + (nw.rain ? 'the rain measured in ' : 'the measured average of ') + nw.label + ', not a point on the line.');
+    if (nw && !n7) s4.work.push('The card’s “' + (fx ? fx.nowWord : 'Now') + '”, ' + nw.value + ', is ' + (nw.rain ? 'the rain measured in ' : 'the measured average of ') + nw.label + ', not a point on the line.');
     out.push(s4);
 
     var pv = isNum(real.p_value) ? real.p_value : t.p_value, conf = str(m.confidence);
@@ -949,19 +949,12 @@
     var fmt = function (x) { return withUnit(sig2Text(x, uu), uu); }; // x in the units shown
     var v = function (x) { return isNum(x) ? fmt(x * k) : 'no value'; };
     var rng = function (a, b) { return isNum(a) && isNum(b) ? withUnit(spanText(a * k, b * k, uu), uu) : 'no value'; };
-    var n = t.now, nw = nowOf(t, imp), mt = (p.readouts || {}).more_than_today, p50 = (S.p50 || [])[1];
-    var old = !!nw && /-/.test(str(n.end)) && (isNum(today) ? today : estMonth()) - mi(n.end) > 24, tw = old ? 'in ' + Y(n.end) : 'today', more = '', mn = '';
-    // "more than today" only where the server gives one (air temperature: rain and hottest day swing more in one year than
-    // the change); the default scenario in metric prints its text as given, another scenario or °F works it out the same way
-    if (mt && nw && isNum(n.value) && isNum(p50)) {
-      var d = (p50 - n.value) * k, a = sig2Text(Math.abs(d)).replace(/^\+/, ''), srv = S === S0 && !imp && mt && str(mt.text);
-      more = srv ? mt.text.replace(' °C', NB + '°C')
-        : a === '0' ? 'about the same as ' + tw : 'about ' + withUnit(a, uu) + ' ' + (d > 0 ? 'more' : 'less') + ' than ' + tw;
-      mn = srv ? (/\d+(\.\d+)?/.exec(mt.text) || [a])[0] : a; // the number "more" prints (step 7 subtracts to it)
-    }
+    // never "more than today" (sea level only; owner, 2026-12-08): one year's average against a 20-year one, so one year's
+    // weather would decide it. readouts.more_than_today is not read here: a cached answer can still have it
+    var nw = nowOf(t, imp), old = !!nw && /-/.test(str(t.now.end)) && (isNum(today) ? today : estMonth()) - mi(t.now.end) > 24;
     return { cm: true, p: p, S: S, S0: S0, ssp: S.id, med: p.scenarios, oth: p.scenarios.filter(function (x) { return x !== S; }),
       low: false, lc: '', noLow: false, rk: str(S.range_kind), name: str(S.name), Name: cap(str(S.name)), short: scenShort(S), code: str(S.code),
-      rain: rain, k: k, u: uu, fmt: fmt, v: v, rng: rng, now: nw, old: old, nowWord: old ? 'Latest' : 'Now', more: more, moreN: mn, N: (S.models || [])[1],
+      rain: rain, fmt: fmt, v: v, rng: rng, now: nw, old: old, nowWord: old ? 'Latest' : 'Now', N: (S.models || [])[1],
       loc: p.location || {}, axis: (t.baseline || {}).projection_axis !== false,
       dis: function (i) { return !!(S.disagree && S.disagree[i]); } };
   }
@@ -970,7 +963,7 @@
     var S = fx.S, p50 = S.p50[1], lead = fx.code + ', IPCC AR6 Atlas. ';
     return { label: 'Around 2050, ' + fx.name, value: isNum(p50) ? fx.v(p50) : '—', per: fx.rain && isNum(p50) ? 'of the usual yearly rain' : '',
       line: !isNum(p50) ? lead + 'No value for 2041–2060 here.'
-        : lead + 'Range across models ' + fx.rng(S.p10[1], S.p90[1]) + '.' + (fx.more ? ' ' + cap(fx.more) + '.' : '') + (fx.dis(1) ? ' Models disagree on wetter or drier.' : '') };
+        : lead + 'Range across models ' + fx.rng(S.p10[1], S.p90[1]) + '.' + (fx.dis(1) ? ' Models disagree on wetter or drier.' : '') };
   }
   // the readout line over the chart, the line under it, the hot-model note and the flags (design 15 §1.2, §1.3)
   function cmRead(t, fx) {
@@ -983,7 +976,7 @@
       + Y((t.fit || {}).start) + '; the models give a 20-year average for a grid cell about 100 km wide under one emissions path. We show both as they are.' : '';
     return { b: isNum(p50) ? fx.v(p50) + ' around 2050' : 'No value around 2050',
       rest: !isNum(p50) ? ws + ': the models have no value for 2041–2060 here.' : ws + ': the 2041–2060 average' + (fx.rain ? ' yearly rain' : '')
-        + ', with a range across climate models (10th–90th percentile) of ' + fx.rng(S.p10[1], S.p90[1]) + '.' + (fx.more ? ' That is ' + fx.more + '.' : '')
+        + ', with a range across climate models (10th–90th percentile) of ' + fx.rng(S.p10[1], S.p90[1]) + '.'
         + (fx.dis(1) ? ' Models disagree on wetter or drier: ' + pct(S.agree[1]) + ' agree on the direction, under the 80% the IPCC Atlas asks for.' : ''),
       sub: (isNum(fx.N) ? 'From ' + fx.N + ' climate models, for ' : 'For ') + cell + '. ' + str(p.caveat) + ' ' + (CM_WHAT[t.variable] || ''), link: null,
       note: str(p.models_note), regional: loc.kind !== 'land cell' ? str(loc.note) : '', vs: vs || '', outside: '', noLow: '' };
@@ -1060,18 +1053,12 @@
     var p = fx.p, S = fx.S, loc = fx.loc, p50 = S.p50[1], br = p.baseline_record || {}, src = t.source || {};
     // the record the delta method starts from, in the page's short words (PR4 makes ERA5 the default: never one fixed name)
     var from = PLAIN[br.id] ? (STATION[br.id] ? 'the ' : '') + PLAIN[br.id] : str(br.name) || str(src.name);
-    var sub = function (x) { return x.charAt(0) === MINUS ? '(' + x + ')' : x; };
     var work = ["This place's 1995–2014 average from " + from + ': ' + base + ((t.baseline || {}).method === 'fitted' ? ' (estimated from the fitted trend)' : '') + ' (step 3). On the chart that is 0.',
       "Models' change, 2041–2060, " + fx.code + ': ' + fx.v(p50) + ' (range ' + fx.rng(S.p10[1], S.p90[1]) + ').',
       'So the 2041–2060 average sits at ' + fx.v(p50) + ' on the chart, where 0 is that average.'];
     if (fx.rain) work.push('Models agreeing on wetter or drier: ' + p.windows.map(function (w, i) { return (isNum((S.agree || [])[i]) ? pct(S.agree[i]) : 'no value') + ' for ' + wtxt(w); }).join(', ')
       + '. Under 80%, we say they disagree.', "No “more than today” for rain: one year's rain swings more than this change.");
-    else if (fx.more) { // the subtraction at the result's decimals (one more if rounding would miss it), so it adds up as printed
-      var dec = (fx.moreN.split('.')[1] || '').length, e = dec, A = p50 * fx.k, B = t.now.value * fx.k, c = Number(fx.moreN);
-      var at = function (x, q) { return Number(x.toFixed(q)); }, num = function (x) { var r = at(x, e); return withUnit((r > 0 ? '+' : '') + fixed(r, e), fx.u); };
-      while (e < dec + 3 && Math.abs(at(at(A, e) - at(B, e), dec)) !== c) e++;
-      work.push(fx.nowWord + ': ' + fx.now.value + ' (' + fx.now.label + '). ' + num(A) + ' − ' + sub(num(B)) + ' = ' + fx.more + '. Approximate: a 12-month average against a 20-year one.');
-    } else if (fx.now && t.variable === 'air_temp_max') work.push("No “more than today” for the hottest day of the month: one year's hottest days swing more than this change.");
+    else if (fx.now && t.variable === 'air_temp_max') work.push("No “more than today” for the hottest day of the month: one year's hottest days swing more than this change.");
     var ll = latlon(loc);
     return { title: 'What comes next',
       short: fx.v(p50) + ' around 2050 under ' + fx.name + ' (' + fx.code + '), from ' + fx.N + ' climate models' + (fx.dis(1) ? '; models disagree on wetter or drier' : ''),
