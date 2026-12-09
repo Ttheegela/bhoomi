@@ -537,20 +537,22 @@ def test_headline_rate_rounds_the_shown_slope(monkeypatch, var, per_year, lo, hi
 @pytest.mark.parametrize("per_year,lo,hi,want", [(0.0364999, 0.02, 0.05, 0.37), (-0.0014499, -0.003, -0.0005, -0.015)])
 def test_world_local_rate_is_the_headline_number_over_the_same_months(refs, monkeypatch, per_year, lo, hi, want):
     """Air temperature whose world window is the whole record (the land reference ends 2025-06, so does the record):
-    world.local_rate rounds the same 4-decimal slope as headline_rate (unrounded, 0.0364999 read 0.36 beside "+0.37",
-    -0.0014499 read -0.014 beside "-0.015"), and the ratio is worked out from it."""
+    world.local_rate rounds the same 4-decimal slope as headline_rate (unrounded, 0.0364999 read 0.36 beside "+0.37"),
+    and the ratio is worked out from it. Both texts round that slope once to 0.01 °C: -0.0145 reads -0.01 in both (from
+    local_rate's -0.015 the world line would read -0.02)."""
     monkeypatch.setattr(trend, "_mk_sen", lambda t, x, k: (per_year, lo, hi, 0.001, False, False, 0.0))
     r = compute_trend(ts(synth(45)[:-6]))
     w, h = r["world"], r["headline_rate"]
     assert w["window"] == r["period"] == {"start": "1981-01", "end": "2025-06"}
-    assert w["local_rate"] == want == float(h["text"].split()[0].replace("−", "-"))
+    shown = "+0.37" if want > 0 else "−0.01"
+    assert w["local_rate"] == want and h["text"] == f"{shown} °C per decade"
+    assert w["text"].endswith(f" Here: {shown.lstrip('+')} °C per decade.")
     if w["ratio"] is not None:
         assert w["ratio"] == float(q(Decimal(repr(want)) / Decimal(repr(w["world_rate"])), "0.1"))
 
 
 def test_headline_text_is_the_shown_slope_rounded():
-    """headline_rate.text is slope_per_decade (over 10 for the rates read a year) to 2 significant figures; rainfall,
-    its share of the 1995-2014 average as guidance.rate shows it."""
+    """headline_rate.text is slope_per_decade (over 10 for the rates read a year) as sig2 rounds it; rainfall, its share of the 1995-2014 average as guidance.rate shows it."""
     fix = Path(__file__).parent / "fixtures" / "rework"
     for f in sorted(fix.glob("*.json")):
         if f.stem == "variables":
@@ -561,7 +563,7 @@ def test_headline_text_is_the_shown_slope_rounded():
         if var == "precip":
             shown = trend._rain_share(r["slope_per_decade"], r["baseline"]["value"]).copy_sign(slope)
         else:
-            shown = sig2(slope / 10 if var in ("sea_level", "water_storage") else slope)
+            shown = sig2(slope / 10 if var in ("sea_level", "water_storage") else slope, r["headline_rate"]["unit"])
         assert r["headline_rate"]["text"].split()[0].removesuffix("%") == trend._signed0(shown + 0), f.stem
         if r["guidance"]["rate"]:  # a clear change: the card's rate is the same number
             assert r["guidance"]["rate"]["text"].split()[0].removesuffix("%") == trend._signed0(shown + 0), f.stem
@@ -609,8 +611,8 @@ def test_sea_level_needs_20_years_since_1993(refs, last, available):
     w = r["world"]
     assert w["available"] is available
     if not available:
-        assert w["why_none"] == "This gauge has fewer than 20 years of readings since 1993, so it is not compared " \
-                                "with the world average."
+        assert w["why_none"].startswith("This gauge has fewer than 20 years of readings in common with the world "
+                                        "sea-level record, which covers 1993 to ")
         assert all(w[k] is None for k in ("local_rate", "world_rate", "ratio", "window", "source"))
         assert r["verdict"] == "rising" and r["guidance"]["ratio"] is None and r["guidance"]["reference"] is None
         h = r["headline_rate"]

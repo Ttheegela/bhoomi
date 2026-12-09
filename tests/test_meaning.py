@@ -74,6 +74,19 @@ def test_confidence(verdict, p, want):
 def test_limit(var, want):
     for v in VERDICTS:
         assert meaning_for(res(var, v))["limit"] == want
+        assert meaning_for({**res(var, v), "projection": {"available": False, "why": "W"}})["limit"] == want
+
+
+@pytest.mark.parametrize("var,want", [
+    ("sea_level", "This is what tide gauges have already measured. The past trend alone cannot tell you how high the sea "
+                  "will get; the experts' projection is given separately."),
+    ("air_temp", "This is what has already been measured. The past trend alone cannot tell you how hot it will get; the "
+                 "experts' projection is given separately."),
+    ("precip", "This is what has already been measured. The past trend alone cannot tell you how much rain is coming; "
+               "the experts' projection is given separately."),
+])
+def test_limit_with_a_projection_points_to_it(var, want):
+    assert meaning_for({**res(var), "projection": {"available": True}})["limit"] == want
 
 
 # ---- rounding ----

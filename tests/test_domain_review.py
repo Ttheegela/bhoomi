@@ -230,7 +230,7 @@ def test_a_rain_normal_of_zero_is_not_enough_data():
 def test_sea_level_fact_names_the_years_of_its_world_comparison():
     r = compute_trend(fixture("battery_sea_level"))  # record from 1920, the world comparison from 1993
     assert r["world"]["window"]["start"][:4] > r["period"]["start"][:4]
-    assert " as fast as the world average (1993 to " in r["guidance"]["fact"]
+    assert " not clearly different from the world average (1993 to " in r["guidance"]["fact"]
     lewes = compute_trend(fixture("lewes_sea_level_short"))  # record and comparison both start in 1999
     assert " as fast as the world average (1999 to " in lewes["guidance"]["fact"]
 

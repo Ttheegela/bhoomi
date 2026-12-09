@@ -40,7 +40,7 @@ def _d(v) -> Decimal:
 def range_text(var: str, lo: Decimal, hi: Decimal, unit: str) -> str:
     """"between 27 and 46 cm higher", "between 0.5 °C cooler and 1.2 °C warmer", "between 3% less and 24% more rain";
     an end that rounds to 0 is "no change"."""
-    a, b = ends(lo, hi)
+    a, b = ends(lo, hi, unit)
     up, down = ("more rain", "less rain") if var == "precip" else WORDS[var]
     pct = "%" if unit == "%" else ""  # "between 2% and 16%"; other units once, at the end: "between 27 and 46 cm"
     if a > 0:
@@ -82,15 +82,16 @@ def scenario_lines(variable: str, projection: dict, row: dict, year: int | None 
     if None in (v, lo, hi):
         return [f"Around {year}, the climate models have no value here on {path}."]
     unit = "%" if variable == "precip" else f"{NB}°C"
-    s = sig2(_d(v))
+    rng = range_text(variable, _d(lo), _d(hi), unit)
+    if variable == "precip" and row["disagree"][w_i]:  # no middle value: the models don't agree on its direction
+        return [f"Around {year}, climate models disagree on wetter or drier here: compared with {BASE}, 8 in 10 of them "
+                f"put it {rng}, on {path}.", AGREE]
+    s = sig2(_d(v), unit)
     w = WORDS[variable][s < 0]
     l1 = (f"Around {year}, climate models put {THING[variable]} here about {abs(s):f}{unit} {w} than in {BASE}, on "
           f"{path}." if s else f"Around {year}, climate models put {THING[variable]} here about the same as in {BASE}, "
                                f"on {path}.")
-    rng = range_text(variable, _d(lo), _d(hi), unit)
-    l2 = (f"The models disagree on wetter or drier: 8 in 10 of them put it {rng}."
-          if variable == "precip" and row["disagree"][w_i]
-          else f"8 in 10 climate models put it {rng}. {AGREE}")
+    l2 = f"8 in 10 climate models put it {rng}. {AGREE}"
     if not s:
         return [l1, l2]
     if variable == "precip":
