@@ -1,16 +1,20 @@
 import contextlib
+import hashlib
 import ipaddress
 import json
 import os
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict
+from starlette.datastructures import Headers
+from starlette.staticfiles import NotModifiedResponse
 
 from earthtrends.agent import loop, ratelimit, tools
 from earthtrends.agent.providers import NotConfigured, UpstreamError
@@ -241,7 +245,25 @@ class Web(StaticFiles):
     async def get_response(self, path: str, scope):
         if path == "api" or path.startswith("api/"):
             raise HTTPException(404)
-        return await super().get_response(path, scope)
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"  # 200, 304 and 404 page: the browser checks the ETag, so a deploy shows at once
+        return response
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        """ETag from the file's bytes, and only If-None-Match gives a 304. Vercel can pack files with one fixed mtime,
+        so Starlette's mtime-size ETag and If-Modified-Since would keep an edited file of the same size."""
+        etag = self.etag(str(full_path), stat_result.st_size, stat_result.st_mtime)
+        response = FileResponse(full_path, status_code=status_code, stat_result=stat_result, headers={"ETag": etag})
+        asked = Headers(scope=scope)
+        if "if-none-match" in asked and self.is_not_modified(response.headers, asked):
+            return NotModifiedResponse(response.headers)
+        return response
+
+    @staticmethod
+    @lru_cache(maxsize=1024)
+    def etag(path: str, size: int, mtime: float) -> str:
+        """Read once per file per process (a deploy starts a new one); size and mtime in the key catch an edit in dev."""
+        return f'"{hashlib.md5(Path(path).read_bytes(), usedforsecurity=False).hexdigest()}"'
 
 
 def mount_web(app: FastAPI, web: Path) -> None:
