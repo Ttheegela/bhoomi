@@ -1,5 +1,7 @@
 # 15 Temperature, hottest day and rain future (rework PR3): CMIP6 windows on the 1995–2014 axis
 
+> Owner, 2026-12-08: "About … more than today" is gone for air temperature, as it already was for the hottest day and rain (one year's weather decided it). Every mention of it below is out of date; sea level keeps it.
+
 Build brief: `docs/REWORK-SPEC.md` (D1, D2, D4, D7, D8; PR3 item 4). Data: `docs/CONTRACTS.md` "CMIP6 expert projection (PR3)" and "Facts, not advice". This file extends `10-foundation.md`, `11-sea-level-future.md` and `14-facts.md` for `air_temp`, `air_temp_max` and `precip` with `projection.available`, and wins where they differ. Sea level and water storage are unchanged.
 
 Pictures for the owner (static mock, "sample": observed values made up, projection values from the PR3 test build of the Atlas npz): `rework-pr3-design/` in the side-session notes. If the mock and this file differ, this file wins.
