@@ -3,9 +3,11 @@
 never composes them. A result without a guidance fact adds nothing. The experts' projection reaches the answer in the
 plain lines that lead it (lead), not here."""
 import re
+from decimal import Decimal
 
-from earthtrends.agent import resources, tools
-from earthtrends.stats.guidance import DISCLAIMER_PROJECTION
+from earthtrends.agent import projection_answer, resources, tools
+from earthtrends.stats.guidance import DISCLAIMER_PROJECTION, sig2
+from earthtrends.stats.plain import BASE, NB
 from earthtrends.stats.projection import MODELS_NOTE
 
 MARKER = "[GUIDANCE]"
@@ -24,11 +26,65 @@ DISAGREE = "Models disagree on wetter or drier."  # the page's words for by_2050
 SOURCES_LINE = "All our data sources, with licences: bhoomi.earth/sources"  # design 17 §8: the loop adds it last
 
 
-def projection_view(p):
+# ---- what the question asks of a result: the loop puts it on the result as `asked` ----
+
+TOTAL = {"mm": ("0.1", f"{NB}cm"), "degC": ("1", f"{NB}°C"), "%": ("1", f"% of the {BASE} average"),
+         "cm": ("1", f"{NB}cm of water")}  # fit.units -> (factor, unit shown), as the page shows fit.change
+
+
+def total(r: dict) -> str:
+    """How much it changed over the whole record: "From 1920 to 2025 the trend adds up to a rise of about 32 cm." From
+    `fit.change` (the fitted line, not the last month), with the server's rounding. "" unless the change is clear and
+    the records here agree."""
+    f = r.get("fit") or {}
+    v = f.get("change")
+    if (f.get("units") not in TOTAL or not isinstance(v, (int, float)) or (r.get("disagree") or {}).get("any")
+            or r.get("verdict") != ("rising" if v > 0 else "falling")):
+        return ""
+    k, unit = TOTAL[f["units"]]
+    return (f"From {f['start'][:4]} to {f['end'][:4]} the trend adds up to a {'rise' if v > 0 else 'fall'} of about "
+            f"{sig2(abs(Decimal(repr(float(v)))) * Decimal(k), unit):f}{unit}.")
+
+
+def for_question(r: dict, years: list[int], paths: list[str], past: bool) -> dict:
+    """The result with `asked`, what lead() and the model's view use in place of the default lines: the projection for
+    the years and paths the question names (projection_answer.for_question), or, for a question about the past, the
+    total change. Any other question: the result unchanged."""
+    a = {"past": total(r)} if past else projection_answer.for_question(r, years, paths)
+    return {**r, "asked": a} if a else r
+
+
+def _asked(r: dict) -> dict:
+    return r.get("asked") or {}
+
+
+def _lines(r: dict) -> list[str]:
+    return [_s(x) for x in _asked(r).get("plain") or r.get("plain") or [] if _s(x)]
+
+
+def plain(r: dict) -> list[str]:
+    """Every line lead() can write for this result after the past clause: the model reads them as `plain`, and the
+    number and period checks take them from there."""
+    return [x for x in (_asked(r).get("past"), _asked(r).get("note")) if x] + _lines(r)
+
+
+# "we have no very high emissions projection", "It has no figure for the late century", "The projection we have is for
+# 2050, not the end of this century"
+_DENIES = re.compile(r"\b(?:no|(?:n['’]t|not) (?:have|give|show|cover|include))\s+(?:[\w'’-]+\s+){0,5}?"
+                     r"(?:projection|figure|estimate)s?\b"
+                     r"|\bprojections?\b[^.!?\n]{0,60}(?:,\s*not\b|\bonly\b)[^.!?\n]{0,40}\b(?:century|2\d{3})", re.I)
+
+
+def denies(text: str, calls: list[dict]) -> bool:
+    """The text says we have no projection for what was asked, while the opening gives it for every result."""
+    return bool(calls) and all(_asked(c["result"]).get("when") for c in calls) and bool(_DENIES.search(text))
+
+
+def projection_view(p, asked: dict | None = None):
     """A result's `projection` as the model reads it (the number check pools it): the dataset's name and address, the
-    default scenario, its period and baseline, the range's name, and the notes the model passes on with the caveats
-    (location_note, check). No projected number: the plain lines carry those, and code writes models_note (note).
-    Not available: its why."""
+    scenario and period the plain lines are for (the question's, else the default), the baseline, the range's name,
+    and the notes the model passes on with the caveats (location_note, check). No projected number: the plain lines
+    carry those, and code writes models_note (note). Not available: its why."""
     if not isinstance(p, dict):
         return p
     if not p.get("available"):
@@ -45,6 +101,8 @@ def projection_view(p):
            "disagree": DISAGREE if b.get("disagree") else None,
            "location_note": (p.get("location") or {}).get("note"), "check": (p.get("check") or {}).get("text"),
            "baseline_record": (p.get("baseline_record") or {}).get("name")}
+    if asked and asked.get("when"):
+        out |= {"scenario": asked["scenario"], "when": asked["when"], "disagree": DISAGREE if asked["disagree"] else None}
     return {k: v for k, v in out.items() if v is not None}
 
 
@@ -55,8 +113,8 @@ def note(calls: list[dict], voice: bool = False) -> str:
     """The climate models' note (CMIP6 air temperature and hottest day), written by code once per answer, when the
     plain lines (lead) give a future from a projection that carries models_note; else "", so never without those
     lines. Voice: as one sentence (VOICE_NOTE)."""
-    ps = [rs[0].get("projection") or {} for rs in _shown(calls)]
-    if not any(p.get("available") and p.get("models_note") for p in ps):
+    ps = [(rs[0].get("projection") or {}, _asked(rs[0])) for rs in _shown(calls)]
+    if not any(p.get("available") and p.get("models_note") and a.get("models_note", True) for p, a in ps):
         return ""
     return VOICE_NOTE if voice else MODELS_NOTE
 
@@ -152,31 +210,63 @@ def _shown(calls: list[dict]) -> list[list[dict]]:
     return [rs for rs in groups.values() if [x for x in rs[0].get("plain") or [] if _s(x)]][:MAX_LEAD]
 
 
+SHARED_YEARS = 0.8  # records compared sharing under this part of the longest one's years cover "different years"
+
+
+def different_years(calls: list[dict]) -> str:
+    """One sentence per measurement looked up at two or more places whose records cover clearly different years
+    (Miami 1994 to 2026, Seattle 1899 to 2026): a rate over other years is no fair comparison. Else ""."""
+    by: dict = {}
+    for (_, _, var), r in picked(calls):
+        p = r.get("period") or {}
+        if _s(p.get("start")) and _s(p.get("end")):
+            by.setdefault(var, {}).setdefault(_s((r.get("place") or {}).get("name")),
+                                              (int(p["start"][:4]), int(p["end"][:4])))
+    names = {v["id"]: v["name"].split(" (")[0].lower() for v in tools.list_variables()}
+    out = []
+    for var, at in by.items():
+        shared = min(e for _, e in at.values()) - max(s for s, _ in at.values())
+        if shared < SHARED_YEARS * max(e - s for s, e in at.values()):
+            *most, last = (f"{place} {s} to {e}" for place, (s, e) in at.items())
+            out.append(f"The {names.get(var, var)} records cover different years, {', '.join(most)} and {last}, so their "
+                       "rates can't be compared fairly.")
+    return " ".join(out)
+
+
 def lead(calls: list[dict]) -> str:
     """The lines an answer that looked something up starts with (design 16 §4), written by code and outside the word
     count. Per place and measurement in picked() order: line 1 is the past clause (the shared meaning.headline, or
     RECORDS_DISAGREE when the picked verdicts differ or the records there disagree, so it never depends on which
     record is main), then plain[0]; then plain's other lines; then what each record shows with the first reason when
-    the records disagree, and thin_note or single_note. Two or more places or measurements: line 1 of each (and its
-    records lines), at most MAX_LEAD, each after "{Place}, {measurement}: ". "" when no result has plain lines."""
+    the records disagree, and thin_note or single_note. The plain lines are those of the year and path the question
+    names, if any, after a note when the data don't have them. A question about the past: the past clause and the
+    total change, the records lines, and only then the plain lines. Two or more places or measurements: line 1 of each
+    (and its records lines), at most MAX_LEAD, each after "{Place}, {measurement}: ", then different_years. "" when no
+    result has plain lines."""
     groups = _shown(calls)
     names = {v["id"]: v["name"].split(" (")[0] for v in tools.list_variables()}
-    out = []
+    out, noted, many = [], set(), len(groups) > 1
     for rs in groups:
-        r = rs[0]
+        r, a = rs[0], _asked(rs[0])
         apart = len(rs) > 1 or any((x.get("disagree") or {}).get("any") for x in rs)
         past = RECORDS_DISAGREE if apart else _s((r.get("meaning") or {}).get("headline"))
-        plain = [_s(x) for x in r["plain"] if _s(x)]
         what = names.get(r.get("variable"), _s(r.get("variable")))
         place = _s((r.get("place") or {}).get("name"))
-        head = (f"{place}, {what[:1].lower()}{what[1:]}: " if place else f"{what}: ") if len(groups) > 1 else ""
+        head = (f"{place}, {what[:1].lower()}{what[1:]}: " if place else f"{what}: ") if many else ""
         d = r.get("disagree") or {}
         why = next((_s(x.get("text")) for x in d.get("reasons") or [] if isinstance(x, dict) and _s(x.get("text"))), "")
         said = [" ".join(filter(None, (_s(d.get("say")), why)))] if d.get("any") else []
-        out += [head + " ".join(filter(None, (past and _end(past), plain[0]))),
-                *(plain[1:] if len(groups) == 1 else []),
-                *filter(None, said + [_s(r.get("thin_note")), _s(r.get("single_note"))])]
-    return "\n".join(out)
+        said = [x for x in (*said, _s(r.get("thin_note")), _s(r.get("single_note"))) if x]
+        first, lines = [past and _end(past), "" if apart else a.get("past")], _lines(r)
+        if "past" in a and not many:
+            out += [" ".join(filter(None, first)), *said, *lines]
+            continue
+        n = a.get("first", 1) if many else 1
+        if a.get("note") not in noted:  # once, however many places it is about
+            first.append(a.get("note"))
+            noted.add(a.get("note"))
+        out += [head + " ".join(filter(None, first + lines[:n])), *([] if many else lines[n:]), *said]
+    return "\n".join(filter(None, [*out, different_years(calls)]))
 
 
 def strip(text: str) -> str:

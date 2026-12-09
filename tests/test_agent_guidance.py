@@ -467,7 +467,9 @@ def test_rework_fields_stay_out_of_the_model_view_and_the_number_check(monkeypat
     assert loop.model_results(calls) == [view]  # one view for the model and for the check (the scorer's too)
     assert set(view) <= set(loop.MODEL_FIELDS) and not {"fit", "explain", "record", "latest"} & set(view)
     assert view["baseline"] == {"text": full["baseline"]["text"]} and view["world"] == {"text": full["world"]["text"]}
-    assert set(view["source"]) == {"id", "name", "url"} and view["headline_rate"] == full["headline_rate"]
+    assert view["source"] == {**{k: full["source"][k] for k in ("id", "name")}, "url": full["source"]["record_url"]}
+    assert view["headline_rate"] == {k: full["headline_rate"][k] for k in ("text", "range_text")}
+    assert not set(loop.RAW_RATE) & set(view)  # the page's strings, never the raw slope
     assert all(set(row) == {"label", "where", "years", "verdict", "note", "rate"} for row in view["comparisons"])
     assert all(not loop.invented_numbers(t, [full]) for t in leaks)  # the whole result would let them through
     res = loop.model_results(calls)

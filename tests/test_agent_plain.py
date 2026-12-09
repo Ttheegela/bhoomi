@@ -22,8 +22,9 @@ def trend(name):
 
 BATTERY, PRINCETON, CHENNAI, DELHI, PUNJAB = (trend(n) for n in (
     "battery_sea_level", "princeton_air_temp", "chennai_rain", "delhi_hottest_day", "grace_water_storage"))
-NOAA = "Source: NOAA CO-OPS tide gauges, https://tidesandcurrents.noaa.gov/."
-POWER = "Source: NASA POWER (MERRA-2), https://power.larc.nasa.gov/."
+# as the model reads it: each record by its own page (record_url)
+NOAA, POWER, POWER_CHENNAI, POWER_DELHI = (f"Source: {r['source']['name']}, {r['source']['record_url']}."
+                                           for r in (BATTERY, PRINCETON, CHENNAI, DELHI))
 
 
 def args(r):
@@ -192,10 +193,10 @@ def test_the_records_years_are_no_wrong_period():
 def test_the_scorer_counts_the_records_verdicts():
     case = {"id": "d", "question": "q", "expect_tool": "detect_trend", "expect_variable": "air_temp_max",
             "must_say": ["agree"]}
-    said = guidance.lead([ok(DELHI)]) + f"\n\nThe tool looks at all months together. {POWER}"
+    said = guidance.lead([ok(DELHI)]) + f"\n\nThe tool looks at all months together. {POWER_DELHI}"
     out = run.check(case, {"answer": said, "tool_calls": [ok(DELHI)]})
     assert out["wording"] and out["numbers"] and out["must_say"], out
-    hidden = f"The hottest days have clearly been getting hotter here. {POWER}"  # one record's word, no disagree
+    hidden = f"The hottest days have clearly been getting hotter here. {POWER_DELHI}"  # one record's word, no disagree
     assert run.check(case, {"answer": hidden, "tool_calls": [ok(DELHI)]})["wording"] is False
 
 
@@ -212,7 +213,7 @@ def test_ask_compares_and_get_projection_does_not(monkeypatch):
 
 HISTORY = [{"role": "user", "content": "Is the sea going up at the Battery?"},
            {"role": "assistant", "content": "Yes. Sea level at The Battery has clearly been rising."}]
-SIMPLE_TEXT = "This comes from NOAA's tide gauges, https://tidesandcurrents.noaa.gov/, and the IPCC's projections."
+SIMPLE_TEXT = f"This comes from NOAA's tide gauges, {BATTERY['source']['record_url']}, and the IPCC's projections."
 
 
 def test_simple_words_follow_up(fake, monkeypatch):
@@ -275,7 +276,7 @@ def test_simple_words_eval_cases_ask_for_the_words_code_writes(cid, r):
 PERSONAS = [
     ("Is Chennai really getting more rain, or is it just this year?", [CHENNAI],
      "No, it is not just this year. About 80 mm more rain a year, every 10 years. The rate is +6.1% of the 1995–2014 "
-     f"average per decade, January 1981 to December 2025. Both records agree: rising. {POWER} [GUIDANCE]"),
+     f"average per decade, January 1981 to December 2025. Both records agree: rising. {POWER_CHENNAI} [GUIDANCE]"),
     (BUILDER, [BATTERY], f"About 3 mm higher each year. {NOAA} [GUIDANCE] [OFFICIAL RESOURCES]"),
     (PLANNER, [DELHI, PRINCETON],
      f"The tool looks at all months of the year together, not only summer. ERA5 and the station: see above. {POWER} "
