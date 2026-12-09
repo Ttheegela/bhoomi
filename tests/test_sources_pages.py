@@ -10,6 +10,7 @@ from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -99,6 +100,11 @@ def test_the_rules_dates_and_caveats_on_the_cards():
     first, last = re.search(r"\.(\d{6})_(\d{6})_", grace.ZIP).groups()
     assert (f"Our copy runs from {month(first[:4] + '-' + first[4:])} to {month(last[:4] + '-' + last[4:])} and was made on "
             f"{day(grace.RETRIEVED)}.") in card("grace")[0]
+    # the provider's page lists a newer file than ours: the card says which months it adds
+    newest = re.search(r"_(\d{6})_", check_links.GRACE_LISTED).group(1)
+    added = calendar.month_name[int(last[4:]) % 12 + 1]  # the month after our last
+    assert (f"NASA GSFC's page now lists a newer file that adds {added} to {month(newest[:4] + '-' + newest[4:])}."
+            ) in card("grace")[0]
 
 
 def test_era5_card_open_meteo_part():
@@ -207,6 +213,19 @@ def test_links_checked_line_and_stamp(tmp_path, monkeypatch):
         out = p.read_text(encoding="utf-8")
         assert "Links checked on 5 January 2027." in out
         assert check_links.CHECKED.sub("", out) == check_links.CHECKED.sub("", page)  # nothing else changed
+
+
+@pytest.mark.parametrize("status, landed, fails", [
+    (403, "https://earthdata.nasa.gov/data/catalog/x", False), (404, "https://earthdata.nasa.gov/data/catalog/x", True),
+    (502, "https://www.earthdata.nasa.gov/data/catalog/x", True), (403, "https://digital.csic.es/handle/x", True)])
+def test_link_check_lets_through_only_a_403_from_browser_only_hosts(monkeypatch, status, landed, fails):
+    """A DOI redirects, so the host that answered counts, not the host in the link."""
+    monkeypatch.setattr(check_links, "rows", [])
+    monkeypatch.setattr(check_links, "failed", [])
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(status, request=httpx.Request("GET", landed)))
+    check_links.check("a link", "https://doi.org/10.1/x", ["its title"])
+    assert check_links.failed == (["a link"] if fails else []) and check_links.rows[0][2] == status
+    assert fails or "not read" in check_links.rows[0][3]
 
 
 def test_link_check_covers_every_outbound_link():

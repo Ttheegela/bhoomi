@@ -11,6 +11,8 @@ and the station metadata it loads (the CO-OPS metadata API, same id) must name t
 It also opens every outbound link on the two sources pages (web/sources/index.html and web/sources/world/index.html,
 design 17): each must answer 200. With --stamp, and only when every check passes, it sets the pages' "Links checked on
 {date}" line to today:  uv run python scripts/check_links.py --stamp
+A 403 from a host in BROWSER_ONLY passes, but its row says the page was not read: open those rows in a browser before
+you use --stamp.
 Exit status 1 if any check fails. Hosts it reaches: power.larc.nasa.gov, www.ncei.noaa.gov, tidesandcurrents.noaa.gov,
 api.tidesandcurrents.noaa.gov, psmsl.org, earth.gsfc.nasa.gov, assets.science.nasa.gov, doi.org and the DOI landing hosts
 (cds.climate.copernicus.eu, earthdata.nasa.gov, www.earthdata.nasa.gov, zenodo.org, digital.csic.es), and from the
@@ -25,13 +27,19 @@ from pathlib import Path
 import httpx
 
 from earthtrends import data
-from earthtrends.data import era5, grace, world
+from earthtrends.data import era5, world
 
 PLACES = {"New York (The Battery)": (40.70, -74.01), "Princeton NJ": (40.35, -74.66), "Delhi": (28.61, 77.21)}
 TYPES = (("air_temp_max", "power"), ("air_temp_max", "ghcn"), ("sea_level", "coops"), ("sea_level", "psmsl"), ("water_storage", "grace"))
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; link-check)"}
 PAGES = [Path(__file__).resolve().parent.parent / "web" / "sources" / p / "index.html" for p in ("", "world")]
 CHECKED = re.compile(r"Links checked on \d{1,2} [A-Z][a-z]+ \d{4}\.")
+# The file NASA GSFC's page lists now (read 2026-12-08), newer than the one our pack was built from (grace.ZIP). When the
+# page moves on, this check fails: set the new name here and correct the GRACE card in web/sources/index.html.
+GRACE_LISTED = "GSFC.glb_.200204_202609_RL06v2.0_OBP-ICE6GD.zip"
+# Hosts that answer 403 to scripts but open in a browser (NASA Earthdata, behind CloudFront). Only a 403, and only from
+# these hosts after redirects, is let through: a 404 or 5xx here, or a 403 anywhere else, still fails.
+BROWSER_ONLY = {"earthdata.nasa.gov", "www.earthdata.nasa.gov"}
 rows, failed = [], []
 
 
@@ -54,6 +62,9 @@ def check(label: str, url: str, want: list[str], body_url: str | None = None) ->
     """GET `url` (following redirects); pass if 200 and the body of `body_url` (default: the same) names any of `want`."""
     try:
         r = httpx.get(url, headers=HEADERS, timeout=60, follow_redirects=True)
+        if r.status_code == 403 and r.url.host in BROWSER_ONLY:
+            rows.append((label, url, 403, "not read: this host refuses scripts, open it in a browser"))
+            return
         body = r.text if body_url is None else httpx.get(body_url, headers=HEADERS, timeout=60).text
         named = [w for w in want if w.lower() in body.lower()]
         status = r.status_code
@@ -85,7 +96,7 @@ def main() -> None:
             elif source == "psmsl":
                 check(label, url, [s["place"]["name"], f"Station ID: {url.rsplit('/', 1)[1].split('.')[0]}"])
             else:
-                check(label, url, [grace.ZIP])
+                check(label, url, [GRACE_LISTED])
     check("ERA5 dataset DOI", "https://doi.org/" + era5.DATASET_ID[4:], ["ERA5 hourly data on single levels"])
     atlas = ["Gridded dataset underpinning the Copernicus Interactive Climate Atlas"]  # the ERA5 pack's dataset
     check("ERA5 pack dataset page", era5.PACK_PAGE, atlas)
