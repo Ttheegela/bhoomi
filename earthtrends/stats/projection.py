@@ -220,28 +220,16 @@ def _cm(mm: int) -> str:
 
 
 def more_than_today(variable: str, p50, now: dict | None) -> dict | None:
-    """`readouts.more_than_today` for a projected middle value `p50` (in the projection's units) against `now`: sea
-    level in whole mm, air temperature to 2 significant figures. None without `now`, and for rain and the hottest day:
-    one year's rain or hottest days swing more than the change (PR3 QA: Delhi's hottest day read "about 2.9 °C more
-    than today" after a cool year). MCP get_projection words its other years and scenarios with it too."""
-    if now is None or p50 is None:
+    """`readouts.more_than_today`, sea level only: a projected middle value `p50` minus `now`, in whole mm. A record that
+    ended more than OLD_MONTHS months before this month (UTC) says "than in {its year}". None without `now`, and for
+    air temperature, the hottest day and rain (owner, 2026-12-08): it takes one 12-month average from a 20-year one, so
+    one year's weather decides it (London's air temperature read "about 0.030 °C more than today"). MCP get_projection
+    words its other years and scenarios with it too."""
+    if variable != "sea_level" or now is None or p50 is None:
         return None
-    if variable == "sea_level":
-        return _more(_mm(p50 - now["value"]), now["end"])
-    if variable != "air_temp":
-        return None
-    diff = _dec(p50) - _dec(now["value"])
-    diff = sig2(diff) if q(diff, "0.01") else Decimal(0)  # p50 has 2 decimals: closer than that is the same
-    return _more(float(diff), now["end"], f"{abs(diff):f} °C")
-
-
-def _more(diff, end: str, size: str | None = None) -> dict:
-    """`diff`: the projection minus `now` (sea level: whole mm); `size`: its size as text, no sign (default: sea level's
-    cm). `end`: now's last month, "YYYY-MM". The page's old test (web/explain.js): a record that ended more than
-    OLD_MONTHS months before this month (UTC) says "than in {its year}"."""
-    old = _month(utc_today()) - _month(end) > OLD_MONTHS
-    when = f"in {end[:4]}" if old else "today"
-    text = (f"about {size or _cm(abs(diff))[1:]} {'more' if diff > 0 else 'less'} than {when}" if diff
+    diff, end = _mm(p50 - now["value"]), now["end"]
+    when = f"in {end[:4]}" if _month(utc_today()) - _month(end) > OLD_MONTHS else "today"
+    text = (f"about {_cm(abs(diff))[1:]} {'more' if diff > 0 else 'less'} than {when}" if diff
             else f"about the same as {when}")
     return {"value": diff, "text": text, "approximate": True}
 
@@ -266,7 +254,6 @@ def cmip6(series: dict, base: dict, now: dict | None) -> dict:
                  for k, s in a["scenarios"].items()]
     d = next(s for s in scenarios if s["id"] == CMIP6_DEFAULT)
     p50, low, high = d["p50"][w], d["p10"][w], d["p90"][w]
-    more = more_than_today(var, p50, now)
     return {
         "available": True,
         "kind": "cmip6_atlas",
@@ -284,7 +271,7 @@ def cmip6(series: dict, base: dict, now: dict | None) -> dict:
             "by_2050": {"scenario": CMIP6_DEFAULT, "window": list(BY_2050), "p50": p50, "low": low, "high": high,
                         "range_kind": SPREAD, "text": spread_text(p50, low, high, a["units"]),
                         "disagree": d["disagree"][w] if rain else None},
-            "more_than_today": more},
+            "more_than_today": None},  # sea level only: see more_than_today
         "caveat": RAIN_CAVEAT if rain else GRID_CAVEAT,
         "models_note": None if rain else MODELS_NOTE,
         # the record whose observed 1995-2014 mean the delta method starts from: this answer's own, whichever it is

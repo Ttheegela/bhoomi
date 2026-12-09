@@ -64,7 +64,7 @@ def test_princeton_air_temperature():
     assert r["by_2050"] == {"scenario": "ssp245", "window": [2041, 2060], "p50": 1.89, "low": 1.2, "high": 2.31,
                             "range_kind": SPREAD, "text": "+1.9 °C (range across climate models +1.2 to +2.3 °C)",
                             "disagree": None}
-    assert r["more_than_today"] == {"value": 1.7, "text": "about 1.7 °C more than today", "approximate": True}
+    assert r["more_than_today"] is None  # one year's weather would decide it (owner, 2026-12-08)
     assert t["guidance"]["disclaimer"] == DISCLAIMER_PROJECTION
 
 
@@ -162,16 +162,18 @@ def test_spread_text_rounds_like_headline_rate(p50, low, high, units, text):
     assert projection.spread_text(p50, low, high, units) == text
 
 
-def test_more_than_today_less_same_and_an_old_record(monkeypatch):
-    s = series("princeton_air_temp")
+@pytest.mark.parametrize("name", ["princeton_air_temp", "delhi_hottest_day", "chennai_rain"])
+def test_no_more_than_today_from_the_climate_models(name):
+    """Owner, 2026-12-08: it took one 12-month average from a 20-year one (London read "about 0.030 °C more than today").
+    None whatever the latest year was, and no text of the projection says it; `now` itself stays. Sea level keeps it
+    (tests/test_projection.py)."""
+    s = series(name, lat=51.51, lon=-0.13)  # London's cell
     t = compute_trend(s)
-    base, now = t["baseline"], t["now"]
-    more = lambda v: projection.cmip6(s, base, {**now, "value": v})["readouts"]["more_than_today"]  # noqa: E731
-    assert more(2.2) == {"value": -0.31, "text": "about 0.31 °C less than today", "approximate": True}
-    assert more(1.886)["text"] == "about the same as today" and more(1.886)["value"] == 0
-    monkeypatch.setattr(projection, "utc_today", lambda: "2028-01-01")  # now ends 2025-12: over 24 months ago
-    assert more(0.239)["text"] == "about 1.7 °C more than in 2025"
-    assert projection.cmip6(s, base, None)["readouts"]["more_than_today"] is None
+    p50 = t["projection"]["readouts"]["by_2050"]["p50"]
+    for v in (p50 - 0.03, p50, p50 + 2, -1.6):
+        p = projection.cmip6(s, t["baseline"], {**t["now"], "value": v})
+        assert p["readouts"]["more_than_today"] is None and p["readouts"]["now"]["value"] == v
+        assert "than today" not in json.dumps(p) and projection.more_than_today(s["variable"], p50, t["now"]) is None
 
 
 def test_a_window_keeps_the_whole_records_now_and_projection(monkeypatch):
