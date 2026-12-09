@@ -23,10 +23,12 @@
     if (Number(s) === 0) s = (0).toFixed(d);
     return s.replace('-', MINUS);
   }
-  // 2 decimals if |x| < 1, else 1; a value that would round to zero keeps 3 (same rule as app.js).
-  function fmtNum(x, signed) {
-    var d = Math.abs(x) < 1 ? 2 : 1;
-    if (x !== 0 && Number(x.toFixed(d)) === 0) d = 3;
+  // the finest power of ten a unit is shown to, as the server's FINEST: 0.01 for °C (and °F), 0.1 for %
+  function finest(u) { return /^°[CF]/.test(u) ? -2 : u === '%' ? -1 : -Infinity; }
+  // 2 decimals if |x| < 1, else 1, never finer than its unit u allows; a value that would read 0 keeps 1 significant figure
+  function fmtNum(x, signed, u) {
+    var d = Math.min(Math.abs(x) < 1 ? 2 : 1, -finest(u));
+    if (x !== 0 && Number(x.toFixed(d)) === 0) d = -pow10(x);
     var s = fixed(x, d);
     return signed && x > 0 ? '+' + s : s;
   }
@@ -87,10 +89,10 @@
   // val: signed change; lvl: a level; amt: an unsigned size; rng: "+0.22 to +0.40 °C"
   function F(t, imp) {
     return {
-      val: function (x, u) { var c = conv(t, imp, x, u); return withUnit(fmtNum(c.v, true), c.unit); },
-      lvl: function (x, u) { var c = conv(t, imp, x, u, true); return withUnit(fmtNum(c.v, false), c.unit); },
-      amt: function (x, u) { var c = conv(t, imp, x, u); return withUnit(fmtNum(Math.abs(c.v), false), c.unit); },
-      rng: function (a, b, u) { var p = conv(t, imp, a, u), q = conv(t, imp, b, u); return withUnit(fmtNum(p.v, true) + ' to ' + fmtNum(q.v, true), q.unit); },
+      val: function (x, u) { var c = conv(t, imp, x, u); return withUnit(fmtNum(c.v, true, c.unit), c.unit); },
+      lvl: function (x, u) { var c = conv(t, imp, x, u, true); return withUnit(fmtNum(c.v, false, c.unit), c.unit); },
+      amt: function (x, u) { var c = conv(t, imp, x, u); return withUnit(fmtNum(Math.abs(c.v), false, c.unit), c.unit); },
+      rng: function (a, b, u) { var p = conv(t, imp, a, u), q = conv(t, imp, b, u); return withUnit(fmtNum(p.v, true, p.unit) + ' to ' + fmtNum(q.v, true, q.unit), q.unit); },
       unit: function (u) { return conv(t, imp, 0, u).unit; },
       num: function (x, u, level) { return conv(t, imp, x, u, level).v; },
     };
@@ -98,19 +100,23 @@
   // A rate or a change in a rate's own unit (°C, mm, cm, %), with the Units setting.
   var RATE_K = { '°C': [1.8, '°F'], mm: [1 / 25.4, 'in'], cm: [1 / 2.54, 'in'] };
   function rconv(imp, x, u) { u = normU(u); var k = imp && RATE_K[u]; return k ? { v: x * k[0], unit: k[1] } : { v: x, unit: u }; }
-  // As the server rounds headline_rate (stats lane, sig2): a rate to 2 significant figures, half away from zero; a range's ends
-  // to the same decimals, enough that they differ and no non-zero end reads 0. The map's hover uses these too (map.js).
+  // As the server rounds (stats lane, sig2 and ends): 2 significant figures, half away from zero, never coarser than a whole
+  // unit (103.6 is 104) nor finer than the unit u allows (finest). A range's ends go to the same decimals: the larger end's,
+  // then finer, down to the unit's limit, until they differ and no non-zero end reads 0. A non-zero number that would still
+  // read 0 keeps 1 significant figure of its own ("+0.003 to +0.21"). The map's hover uses these too (map.js).
   function pow10(x) { return +Math.abs(x).toExponential().split('e')[1]; } // the power of ten of the first digit
   function inSteps(x, e) { return Math.floor(Number((Math.abs(x) * Math.pow(10, -e)).toPrecision(12)) + 0.5); } // |x| in steps of 10^e
   function atE(x, e) {
+    if (x && !inSteps(x, e)) e = pow10(x); // it would read 0
     var r = inSteps(x, e);
     return r ? (x < 0 ? MINUS : '+') + (e < 0 ? (r / Math.pow(10, -e)).toFixed(-e) : String(r * Math.pow(10, e))) : '0';
   }
-  function sig2Text(x) { return x ? atE(x, pow10(x) - 1) : '0'; }
-  function spanText(lo, hi) {
-    var m = Math.max(Math.abs(lo), Math.abs(hi)), e = m ? pow10(m) - 1 : 0;
+  function stepOf(x, u) { return Math.max(Math.min(pow10(x) - 1, 0), finest(u)); }
+  function sig2Text(x, u) { return x ? atE(x, stepOf(x, u)) : '0'; }
+  function spanText(lo, hi, u) {
+    var m = Math.max(Math.abs(lo), Math.abs(hi)), min = Math.max(-6, finest(u)), e = m ? stepOf(m, u) : 0;
     var s = function (x) { return (x < 0 ? -1 : 1) * inSteps(x, e); };
-    while (e > -6 && ((lo !== hi && s(lo) === s(hi)) || (lo && !inSteps(lo, e)) || (hi && !inSteps(hi, e)))) e--;
+    while (e > min && ((lo !== hi && s(lo) === s(hi)) || (lo && !inSteps(lo, e)) || (hi && !inSteps(hi, e)))) e--;
     return atE(lo, e) + ' to ' + atE(hi, e);
   }
   // a rate shown "a year" is a tenth of the API's rate per decade
@@ -134,7 +140,7 @@
         ? [t.slope_per_decade / d, t.ci_low / d, t.ci_high / d] : [h.value, h.low, h.high];
       if (!x.every(isNum)) return null;
       var v = x[0] * k[0], lo = x[1] * k[0], hi = x[2] * k[0];
-      return { text: withUnit(sig2Text(v), k[1]) + ' ' + per, range: withUnit(spanText(lo, hi), k[1]) + ' ' + per,
+      return { text: withUnit(sig2Text(v, k[1]), k[1]) + ' ' + per, range: withUnit(spanText(lo, hi, k[1]), k[1]) + ' ' + per,
         value: v, low: lo, high: hi, unit: k[1], per: per };
     }
     return { text: h.text, range: str(h.range_text), value: h.value, low: h.low, high: h.high, unit: u, per: per };
@@ -159,18 +165,22 @@
   function worldParts(t, imp) {
     var w = t.world;
     if (!hasWorld(w)) return null;
-    // both rates to 2 significant figures, the API's own digits (sig2): -0.014, never fmtNum's -0.01. In °F or inches, over the
-    // trend's own months the local rate is the trend's slope: slope_per_decade converted and rounded once, as rate() does, so
-    // the world line and the readout agree; else local_rate, its only source
-    var u = str(w.unit), fit = t.fit || {}, own = imp && isNum(t.slope_per_decade) && w.window.start === fit.start && w.window.end === fit.end;
+    // both rates round as the server's (sig2Text). Over the trend's own months the local rate is the trend's slope:
+    // slope_per_decade, converted and rounded once, as rate() and the server's headline_rate do, so the world line and the
+    // readout agree (local_rate is already rounded: -0.0145 would go to -0.015, then -0.02); else local_rate, its only source
+    var u = str(w.unit), fit = t.fit || {}, own = isNum(t.slope_per_decade) && w.window.start === fit.start && w.window.end === fit.end;
     var a = wconv(imp, own ? t.slope_per_decade / perDecade(u) : w.local_rate, u), b = wconv(imp, w.world_rate, u), has = isNum(w.ratio) && clearV(t);
-    return { since: 'Since ' + Y(w.window.start), here: withUnit(sig2Text(a.v), a.unit), world: withUnit(sig2Text(b.v), b.unit),
+    // near: the server's fact says the pace is not clearly different from the world's. It judges the unrounded range, so the
+    // page never works this out from ratio_low and ratio_high
+    return { since: 'Since ' + Y(w.window.start), here: withUnit(sig2Text(a.v, a.unit), a.unit), world: withUnit(sig2Text(b.v, b.unit), b.unit),
+      near: has && /\bnot clearly different from\b/.test(str((t.guidance || {}).fact)),
       ratio: has ? ratioText(w.ratio) + '×' : '', range: has && isNum(w.ratio_low) && isNum(w.ratio_high) ? ratioText(w.ratio_low) + ' to ' + ratioText(w.ratio_high) : '',
       a: a.v, b: b.v };
   }
   function worldLine(t, imp) {
     var p = worldParts(t, imp);
-    return p ? p.since + ': here ' + p.here + ', world ' + p.world + (p.ratio ? ' (' + p.ratio + ')' : '') : '';
+    return p ? p.since + ': here ' + p.here + ', world ' + p.world
+      + (p.near ? ', a pace not clearly different from the world average (about ' + p.ratio + (p.range ? ', ' + (t.range_kind || '95% range') + ' ' + p.range : '') + ')' : p.ratio ? ' (' + p.ratio + ')' : '') : '';
   }
   // The card's world line (design 14 §3): the two rates, never the ratio or the years the fact gives, then the world
   // figure's source (src, linked when href). Only sea level and air temperature have one (WSRC).
@@ -510,7 +520,7 @@
     // the shared rounding (as headline_rate): the rate to 2 significant figures, a range's ends to the same decimals; °F or inches converted first
     var du = dr ? rconv(imp, 0, dr.unit).unit : '', dv = function (x) { return rconv(imp, x, dr.unit).v; };
     work.push(pairs.length ? 'Drift, ' + (rain ? 'year by year' : 'month by month') + ', each record against its own 1995–2014 average: ' + pairs.map(function (q, i) {
-      return dr.label + ' minus ' + other(q.against) + ' ' + withUnit(sig2Text(dv(q.rate)), du) + (str(dr.per) ? ' ' + dr.per : '') + ' (' + (i ? '' : '95% range ') + spanText(dv(q.low), dv(q.high)) + ')';
+      return dr.label + ' minus ' + other(q.against) + ' ' + withUnit(sig2Text(dv(q.rate), du), du) + (str(dr.per) ? ' ' + dr.per : '') + ' (' + (i ? '' : '95% range ') + spanText(dv(q.low), dv(q.high), du) + ')';
     }).join('; ') + '. We flag a model when it drifts the same way against every other record.' : dr && str(dr.text) ? dr.text : 'No drift flagged at this spot.');
     return { title: title, short: short, words: words, work: work, one: true, open: !!(d && d.any) || !!dr };
   }
@@ -527,7 +537,7 @@
     var clear = clearV(t), pct = a.kind === 'percent', yrs = yrsOf(b), url = recordUrl(src), isSea = t.variable === 'sea_level';
     var byYear = isNum(dat.n_years); // rain: the trend runs on calendar years
     // a change is shown like a level (cm for sea level), a rate in its own unit (mm a year): cu is the rate's unit
-    var cu = rconv(imp, 0, fit.units).unit, ch = function (x) { return withUnit(fmtNum(rconv(imp, x, fit.units).v, true), cu); };
+    var cu = rconv(imp, 0, fit.units).unit, ch = function (x) { return withUnit(fmtNum(rconv(imp, x, fit.units).v, true, cu), cu); };
     var nPre = (s.flags || []).filter(function (x, i) { return x === 'preliminary' && s.values[i] != null; }).length;
     var out = [], h8 = hasOthers(t, ctx), mn = srcIn(t); // h8: step 8 sets other records beside the main one, mn (§8)
 
@@ -560,7 +570,8 @@
           : 'highest in ' + hi + ' and lowest in ' + lo) + ': a seasonal swing of ' + swing + '.';
       }
       p2 += ' The change we look for is ' + f.val(fit.change, fit.units) + ' over ' + Math.round(fit.years) + ' years. So we compare each month with its own ' + own(b.text) + ' first'
-        + (pct ? ', and write the difference as a share of the usual rain' : '') + '.';
+        + (pct ? ', and write the difference as a share of the usual rain' : '') + '.'
+        + (byYear ? " Then we average each year's months into one value for that year, and the trend in step 4 uses those yearly values." : '');
       s2.words = [p2, { text: "Check it yourself: the CSV's anomaly column is " + (pct ? "each value's difference from its month's " + yrs + ' average, as a % of the ' + yrs + ' average rate.'
         : "each value minus its month's " + yrs + ' average.'), csv: true }];
       var k = -1;
@@ -617,12 +628,12 @@
       s4.work.push('Over the record: ' + withUnit(mul, cu) + ' ' + r.per + ' × ' + (dec ? fixed(span / 10, 2) + ' decades' : Number(span.toFixed(3)) + ' years') + ' = ' + ch(fit.change)
         + (f.unit(fit.units) !== cu ? ', which is ' + f.val(fit.change, fit.units) : '') + ' (' + rk + ' ' + f.rng(fit.change_low, fit.change_high, fit.units) + ').');
     }
-    var nw = nowOf(t, imp), fx = futOf(t, ctx.sel, imp, ctx.today), n7 = fx && (!fx.cm || !!fx.more);
-    // with a projection the card's "Now" is explained in step 7 (design 11 §6); without "more than today" (rain, hottest
-    // day) step 7 has no "Now" line, so step 4 keeps PR1's
+    var nw = nowOf(t, imp), fx = futOf(t, ctx.sel, imp, ctx.today), n7 = fx && !fx.cm;
+    // with a sea-level projection the card's "Now" is explained in step 7 (design 11 §6); the others' step 7 has no "Now"
+    // line, so step 4 keeps PR1's
     if (isNum(fit.level_end)) s4.work.push('The trend line ends at ' + f.val(fit.level_end, fit.units) + ' compared with ' + b.text + ', in ' + M(fit.end) + '.'
       + (n7 && nw ? ' The card’s “' + fx.nowWord + '” is the measured average of the last 12 months instead (step 7).' : ''));
-    if (nw && !n7) s4.work.push('The card’s “Now”, ' + nw.value + ', is ' + (nw.rain ? 'the rain measured in ' : 'the measured average of ') + nw.label + ', not a point on the line.');
+    if (nw && !n7) s4.work.push('The card’s “' + (fx ? fx.nowWord : 'Now') + '”, ' + nw.value + ', is ' + (nw.rain ? 'the rain measured in ' : 'the measured average of ') + nw.label + ', not a point on the line.');
     out.push(s4);
 
     var pv = isNum(real.p_value) ? real.p_value : t.p_value, conf = str(m.confidence);
@@ -645,14 +656,14 @@
       // the division in metric, like the API's sentence above it ("(in metric)" in °F or inches): one unit in the step (B5)
       var wm = worldParts(t, false);
       s6.short = worldLine(t, imp);
-      s6.words = [imp ? metric(w.text) : str(w.text)];
+      s6.words = [imp ? metric(w.text) : str(w.text)].concat(wp.near ? [g.fact] : []); // the server's sentence on the pace
       if (str(w.why_none)) s6.words.push(w.why_none); // a world figure that did not rise: no ratio, and why
       // the owner's domain review: say how the two figures are measured, in plain words
       if (isSea) s6.words.push('Satellites measure the height of the sea surface itself. The tide gauge measures the sea against the land, so if the land here is sinking, that adds to the local number.');
       if (t.variable === 'air_temp') s6.words.push('The world figure is built from weather stations on land.'
         + (src.id === 'power' || src.id === 'era5' ? ' The number here comes from a weather model, so the two are measured in different ways.' : ''));
       // the two rates with the world line's digits (sig2Text), without a "+"
-      var u2 = function (x) { return sig2Text(x).replace(/^\+/, ''); };
+      var u2 = function (x) { return sig2Text(x, str(w.unit)).replace(/^\+/, ''); };
       s6.work = [(wp.ratio ? u2(wm.a) + ' ÷ ' + u2(wm.b) + ' = ' + wp.ratio + ' · ' + (rr ? rr + ' times (' + rk + ') · ' : '') : '')
         + M(w.window.start) + ' to ' + M(w.window.end) + ' · ' + stop(str(w.method))];
       // how to read the ratio, never a level (design 14 §7)
@@ -725,12 +736,11 @@
   function projOf(t) { var p = t && t.projection; return p && p.available === true && Array.isArray(p.scenarios) && p.scenarios.length && (Array.isArray(p.years) || Array.isArray(p.windows)) ? p : null; }
   function sspOf(id) { return String(id).replace(/_(medium|low)$/, ''); }
   function scenShort(S) { return cap(str(S.name).replace(/ emissions$/, '')); } // "Intermediate", "Very high"
-  // cm(): mm as cm (inches), 2 significant figures, half away from zero, as the server's sig2: 36, 8.0, 0.90, 100
+  // cm(): mm as cm (inches), rounded as the server's _cm: 36, 8.0, 0.90, 104
   function cmv(mm, imp, unsigned) {
     if (!isNum(mm)) return 'no value';
-    var v = imp ? mm / 25.4 : mm / 10, a = Math.abs(v), e = a ? Math.floor(Math.log10(a)) : 0, k = Math.pow(10, e - 1);
-    var r = Math.round(a / k + 1e-9) * k;
-    return (r === 0 ? '0' : (unsigned ? '' : v < 0 ? MINUS : '+') + r.toFixed(Math.max(0, 1 - e))) + NB + (imp ? 'in' : 'cm');
+    var x = sig2Text(mm / (imp ? 25.4 : 10));
+    return (unsigned ? unsign(x) : x) + NB + (imp ? 'in' : 'cm');
   }
   function rngc(a, b, imp) { return isNum(a) && isNum(b) ? cmv(a, imp).slice(0, -3) + ' to ' + cmv(b, imp) : 'no value'; } // "+27 to +46 cm"
   function wholeMm(x) { return (x < 0 ? -1 : 1) * Math.round(Math.abs(x)); }
@@ -936,22 +946,15 @@
     var by = function (id) { return p.scenarios.filter(function (x) { return x.id === id; })[0] || null; };
     var S0 = by(p.default_scenario) || p.scenarios[0], S = (sel && by(sel.ssp)) || S0;
     var u = normU(p.units), k = imp && u === '°C' ? 1.8 : 1, uu = k === 1 ? u : '°F', rain = u === '%';
-    var fmt = function (x) { return withUnit(sig2Text(x), uu); }; // x in the units shown
+    var fmt = function (x) { return withUnit(sig2Text(x, uu), uu); }; // x in the units shown
     var v = function (x) { return isNum(x) ? fmt(x * k) : 'no value'; };
-    var rng = function (a, b) { return isNum(a) && isNum(b) ? withUnit(spanText(a * k, b * k), uu) : 'no value'; };
-    var n = t.now, nw = nowOf(t, imp), mt = (p.readouts || {}).more_than_today, p50 = (S.p50 || [])[1];
-    var old = !!nw && /-/.test(str(n.end)) && (isNum(today) ? today : estMonth()) - mi(n.end) > 24, tw = old ? 'in ' + Y(n.end) : 'today', more = '', mn = '';
-    // "more than today" only where the server gives one (air temperature: rain and hottest day swing more in one year than
-    // the change); the default scenario in metric prints its text as given, another scenario or °F works it out the same way
-    if (mt && nw && isNum(n.value) && isNum(p50)) {
-      var d = (p50 - n.value) * k, a = sig2Text(Math.abs(d)).replace(/^\+/, ''), srv = S === S0 && !imp && mt && str(mt.text);
-      more = srv ? mt.text.replace(' °C', NB + '°C')
-        : a === '0' ? 'about the same as ' + tw : 'about ' + withUnit(a, uu) + ' ' + (d > 0 ? 'more' : 'less') + ' than ' + tw;
-      mn = srv ? (/\d+(\.\d+)?/.exec(mt.text) || [a])[0] : a; // the number "more" prints (step 7 subtracts to it)
-    }
+    var rng = function (a, b) { return isNum(a) && isNum(b) ? withUnit(spanText(a * k, b * k, uu), uu) : 'no value'; };
+    // never "more than today" (sea level only; owner, 2026-12-08): one year's average against a 20-year one, so one year's
+    // weather would decide it. readouts.more_than_today is not read here: a cached answer can still have it
+    var nw = nowOf(t, imp), old = !!nw && /-/.test(str(t.now.end)) && (isNum(today) ? today : estMonth()) - mi(t.now.end) > 24;
     return { cm: true, p: p, S: S, S0: S0, ssp: S.id, med: p.scenarios, oth: p.scenarios.filter(function (x) { return x !== S; }),
       low: false, lc: '', noLow: false, rk: str(S.range_kind), name: str(S.name), Name: cap(str(S.name)), short: scenShort(S), code: str(S.code),
-      rain: rain, k: k, u: uu, fmt: fmt, v: v, rng: rng, now: nw, old: old, nowWord: old ? 'Latest' : 'Now', more: more, moreN: mn, N: (S.models || [])[1],
+      rain: rain, fmt: fmt, v: v, rng: rng, now: nw, old: old, nowWord: old ? 'Latest' : 'Now', N: (S.models || [])[1],
       loc: p.location || {}, axis: (t.baseline || {}).projection_axis !== false,
       dis: function (i) { return !!(S.disagree && S.disagree[i]); } };
   }
@@ -960,7 +963,7 @@
     var S = fx.S, p50 = S.p50[1], lead = fx.code + ', IPCC AR6 Atlas. ';
     return { label: 'Around 2050, ' + fx.name, value: isNum(p50) ? fx.v(p50) : '—', per: fx.rain && isNum(p50) ? 'of the usual yearly rain' : '',
       line: !isNum(p50) ? lead + 'No value for 2041–2060 here.'
-        : lead + 'Range across models ' + fx.rng(S.p10[1], S.p90[1]) + '.' + (fx.more ? ' ' + cap(fx.more) + '.' : '') + (fx.dis(1) ? ' Models disagree on wetter or drier.' : '') };
+        : lead + 'Range across models ' + fx.rng(S.p10[1], S.p90[1]) + '.' + (fx.dis(1) ? ' Models disagree on wetter or drier.' : '') };
   }
   // the readout line over the chart, the line under it, the hot-model note and the flags (design 15 §1.2, §1.3)
   function cmRead(t, fx) {
@@ -973,7 +976,7 @@
       + Y((t.fit || {}).start) + '; the models give a 20-year average for a grid cell about 100 km wide under one emissions path. We show both as they are.' : '';
     return { b: isNum(p50) ? fx.v(p50) + ' around 2050' : 'No value around 2050',
       rest: !isNum(p50) ? ws + ': the models have no value for 2041–2060 here.' : ws + ': the 2041–2060 average' + (fx.rain ? ' yearly rain' : '')
-        + ', with a range across climate models (10th–90th percentile) of ' + fx.rng(S.p10[1], S.p90[1]) + '.' + (fx.more ? ' That is ' + fx.more + '.' : '')
+        + ', with a range across climate models (10th–90th percentile) of ' + fx.rng(S.p10[1], S.p90[1]) + '.'
         + (fx.dis(1) ? ' Models disagree on wetter or drier: ' + pct(S.agree[1]) + ' agree on the direction, under the 80% the IPCC Atlas asks for.' : ''),
       sub: (isNum(fx.N) ? 'From ' + fx.N + ' climate models, for ' : 'For ') + cell + '. ' + str(p.caveat) + ' ' + (CM_WHAT[t.variable] || ''), link: null,
       note: str(p.models_note), regional: loc.kind !== 'land cell' ? str(loc.note) : '', vs: vs || '', outside: '', noLow: '' };
@@ -1005,6 +1008,28 @@
     meds.slice().sort(function (a, b) { return b - a; }).forEach(function (m) { if (m >= y - 14 - extra && m <= y + 4) y = m - 7; });
     return y;
   }
+  // the baseline of the "Now" label, whose text runs from x0 to x1: 30 px over its dot (at ny), or the nearest spot above or
+  // below that where no line crosses it. lines: the zero line, the trend line, the record and the band's label, each a list of
+  // [x, y] (null breaks it); top and bot: the plot's edges. px from the top of the chart. No free spot: 30 px over the dot.
+  function nowLabelY(ny, x0, x1, lines, top, bot) {
+    var busy = [];
+    lines.forEach(function (l) {
+      l.forEach(function (b, i) {
+        var a = l[i - 1] || b; // after a gap, the point itself
+        if (!b || b[0] < x0 || a[0] > x1) return;
+        var at = function (x) { return b[0] === a[0] ? b[1] : a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); };
+        var p = at(Math.max(a[0], x0)), q = at(Math.min(b[0], x1));
+        busy.push([Math.min(p, q), Math.max(p, q)]);
+      });
+    });
+    // the text is about 11 px over its baseline and 3 under; 5 px more on each side clears a dot (r 3.4)
+    var free = function (y) { return y - 11 >= top && y + 3 <= bot && busy.every(function (b) { return b[1] < y - 16 || b[0] > y + 8; }); };
+    for (var d = 0; d < bot - top; d++) {
+      if (free(ny - 30 - d)) return ny - 30 - d;
+      if (free(ny + 38 + d)) return ny + 38 + d;
+    }
+    return ny - 30;
+  }
   // temperature and hottest day: one point a year (the yearly dots), from the first January; a missing year breaks the line
   function yearLine(md) {
     var by = {}, out = { ms: [], ys: [], pre: [], x0: Math.floor(md.x0 / 12) * 12 };
@@ -1028,18 +1053,12 @@
     var p = fx.p, S = fx.S, loc = fx.loc, p50 = S.p50[1], br = p.baseline_record || {}, src = t.source || {};
     // the record the delta method starts from, in the page's short words (PR4 makes ERA5 the default: never one fixed name)
     var from = PLAIN[br.id] ? (STATION[br.id] ? 'the ' : '') + PLAIN[br.id] : str(br.name) || str(src.name);
-    var sub = function (x) { return x.charAt(0) === MINUS ? '(' + x + ')' : x; };
     var work = ["This place's 1995–2014 average from " + from + ': ' + base + ((t.baseline || {}).method === 'fitted' ? ' (estimated from the fitted trend)' : '') + ' (step 3). On the chart that is 0.',
       "Models' change, 2041–2060, " + fx.code + ': ' + fx.v(p50) + ' (range ' + fx.rng(S.p10[1], S.p90[1]) + ').',
       'So the 2041–2060 average sits at ' + fx.v(p50) + ' on the chart, where 0 is that average.'];
     if (fx.rain) work.push('Models agreeing on wetter or drier: ' + p.windows.map(function (w, i) { return (isNum((S.agree || [])[i]) ? pct(S.agree[i]) : 'no value') + ' for ' + wtxt(w); }).join(', ')
       + '. Under 80%, we say they disagree.', "No “more than today” for rain: one year's rain swings more than this change.");
-    else if (fx.more) { // the subtraction at the result's decimals (one more if rounding would miss it), so it adds up as printed
-      var dec = (fx.moreN.split('.')[1] || '').length, e = dec, A = p50 * fx.k, B = t.now.value * fx.k, c = Number(fx.moreN);
-      var at = function (x, q) { return Number(x.toFixed(q)); }, num = function (x) { var r = at(x, e); return withUnit((r > 0 ? '+' : '') + fixed(r, e), fx.u); };
-      while (e < dec + 3 && Math.abs(at(at(A, e) - at(B, e), dec)) !== c) e++;
-      work.push(fx.nowWord + ': ' + fx.now.value + ' (' + fx.now.label + '). ' + num(A) + ' − ' + sub(num(B)) + ' = ' + fx.more + '. Approximate: a 12-month average against a 20-year one.');
-    } else if (fx.now && t.variable === 'air_temp_max') work.push("No “more than today” for the hottest day of the month: one year's hottest days swing more than this change.");
+    else if (fx.now && t.variable === 'air_temp_max') work.push("No “more than today” for the hottest day of the month: one year's hottest days swing more than this change.");
     var ll = latlon(loc);
     return { title: 'What comes next',
       short: fx.v(p50) + ' around 2050 under ' + fx.name + ' (' + fx.code + '), from ' + fx.N + ' climate models' + (fx.dis(1) ? '; models disagree on wetter or drier' : ''),
@@ -1401,11 +1420,15 @@
     var Yp = function (v) { return mt + (tk.hi - v) / (tk.hi - tk.lo) * ph; };
     var root = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, role: 'img', tabindex: '0', 'aria-label': T.summary, class: 'pc-svg' + (fut ? ' fut' : '') });
     root.append(sv('text', { x: 0, y: 14, class: 'pc-ytitle' }, narrow ? T.ytitleNarrow : T.ytitle));
+    var bt = []; // the band's label, as lines the "Now" label keeps clear of
     if (md.band) {
       var bx0 = Math.max(ml, X(md.band[0])), bx1 = Math.min(ml + pw, X(md.band[1]));
       if (bx1 > bx0) {
         root.append(sv('rect', { x: bx0, y: mt, width: bx1 - bx0, height: ph, class: 'pc-band' }));
-        if (bx1 - bx0 > 64) root.append(sv('text', { x: (bx0 + bx1) / 2, y: fut ? mt + ph - 8 : mt + 14, 'text-anchor': 'middle', class: 'pc-t' }, T.legend.yrs));
+        if (bx1 - bx0 > 64) {
+          root.append(sv('text', { x: (bx0 + bx1) / 2, y: fut ? mt + ph - 8 : mt + 14, 'text-anchor': 'middle', class: 'pc-t' }, T.legend.yrs));
+          bt = [17, 8].map(function (d) { return [[(bx0 + bx1) / 2 - 36, mt + ph - d], [(bx0 + bx1) / 2 + 36, mt + ph - d]]; });
+        }
       }
     }
     tk.ticks.forEach(function (v) {
@@ -1518,9 +1541,12 @@
       var nw = t.now;
       if (obs && fx.now && isNum(nw.value)) { // the card's "Now", at the middle of its 12 months
         var nx = X((mi(nw.start) + mi(nw.end) + 1) / 2), ny = Yp(f.num(nw.value, nw.units));
-        root.append(sv('line', { x1: nx - 8, y1: ny - 26, x2: nx - 2, y2: ny - 7, class: 's-lead' }));
+        var nt = fx.nowWord + ' ' + fx.now.value; // at most 9 px a character (13 px, 600)
+        var nl = nowLabelY(ny, nx - 14 - 9 * nt.length, nx - 6, [[[ml, Yp(0)], [ml + pw, Yp(0)]], tl ? [[tl.x1, tl.y1], [tl.x2, tl.y2]] : [],
+          md.ys.map(function (v, i) { return v == null ? null : [X(md.ms[i] + 0.5), Yp(v)]; })].concat(bt), mt, mt + ph);
+        root.append(sv('line', { x1: nx - 8, y1: nl < ny ? nl + 4 : nl - 12, x2: nx - 2, y2: nl < ny ? ny - 7 : ny + 7, class: 's-lead' }));
         root.append(sv('circle', { cx: nx, cy: ny, r: 5, class: 's-now' }));
-        root.append(sv('text', { x: nx - 10, y: ny - 30, 'text-anchor': 'end', class: 'pc-lab' }, fx.nowWord + ' ' + fx.now.value));
+        root.append(sv('text', { x: nx - 10, y: nl, 'text-anchor': 'end', class: 'pc-lab' }, nt));
       }
       // right margin: each drawn median named at its 2100 height, pushed apart, with a leader to its line end
       var i21 = fm ? fm.years.indexOf(2100) : -1, labs = [];

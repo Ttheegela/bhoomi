@@ -80,10 +80,11 @@ assert.strictEqual(card(NH, false, null, TODAY).plain.href, ''); // not https: p
   assert.ok(card(e, false, null, TODAY).plain === null);
 });
 
-// "more than today" left the card but stays in the chart's readout line (#future-read)
+// "more than today" left the card but stays in the chart's readout line (#future-read), for sea level only
 [[B, null], [B, { ssp: 'ssp585', low: false }], [P, null], [P, { ssp: 'ssp585' }]].forEach(function (x) {
   var fx = futOf(x[0], x[1], false, TODAY), r = futRead(x[0], fx, false);
-  assert.ok(/ That is about [\d.]+\s(cm|°C) more than today\.$/.test(r.rest), r.rest);
+  assert.strictEqual(/ That is about [\d.]+\scm more than today\.$/.test(r.rest), x[0] === B, r.rest);
+  assert.ok(x[0] === B || !/than today/.test(r.rest), r.rest);
 });
 
 // record-free: another main record (its own source, level, verdict, baseline and trend) leaves the box exactly as it was

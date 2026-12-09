@@ -3,7 +3,7 @@
 Supersedes the Explore / Ask / Use in your AI tabs and the layout notes in `08-layout.md`. The look is the owner-approved mock (light, desktop first); this file says what the structure is and what the modules may rely on.
 
 ## Structure (`web/index.html`)
-- Top bar (sticky, 64 px): brand, nav (Sea level, Air temperature, Hottest days, Rain, Water storage), Settings link, "Built with AI assistance". Below 900 px it wraps and the nav scrolls sideways.
+- Top bar (sticky, 64 px): brand, nav (Sea level, Air temperature, Hottest days, Rain, Water storage), Settings link, "Built with AI assistance". From 900 to 1023 px its gaps are tighter, so Settings never covers a tab. Below 900 px it wraps and the nav scrolls sideways.
 - Routes (hash): `#sea-level`, `#air-temperature`, `#hottest-days`, `#rain`, `#water-storage`, `#settings`; default `#sea-level`. Old `#variable=…&lat=…&lon=…` links open that window and pin the place (the name from such a link is never used in a sentence, only shown). `tab=connect` opens Settings. An unusable link shows "That link is out of date." in `#status-line`.
 - One measurement window (`#win-measure`) serves all five: sidebar (search, pinned places, hint, "Measured by", Units, "Look ahead to") and main (page head, `#rec` card beside `#map-slot`, `.card.ch > #compare-chart-slot`, `.card.tb > #compare-table-slot`, foot line with `#footer-sources`).
 - `#win-settings > #settings-slot` is the whole Settings body. `#chat-slot` is the last child of `<body>`.
