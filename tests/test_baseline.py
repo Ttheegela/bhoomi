@@ -534,12 +534,11 @@ def test_headline_rate_rounds_the_shown_slope(monkeypatch, var, per_year, lo, hi
         assert g["fact"] == f"Falling about {want.lstrip('−')} (2002 to 2026; 95% range {want_range})."
 
 
-@pytest.mark.parametrize("per_year,lo,hi,want", [(0.0364999, 0.02, 0.05, 0.37), (-0.0014499, -0.003, -0.0005, -0.015)])
+@pytest.mark.parametrize("per_year,lo,hi,want", [(0.0364999, 0.02, 0.05, 0.37), (-0.0014499, -0.003, -0.0005, -0.01)])
 def test_world_local_rate_is_the_headline_number_over_the_same_months(refs, monkeypatch, per_year, lo, hi, want):
     """Air temperature whose world window is the whole record (the land reference ends 2025-06, so does the record):
     world.local_rate rounds the same 4-decimal slope as headline_rate (unrounded, 0.0364999 read 0.36 beside "+0.37"),
-    and the ratio is worked out from it. Both texts round that slope once to 0.01 °C: -0.0145 reads -0.01 in both (from
-    local_rate's -0.015 the world line would read -0.02)."""
+    once and to 0.01 °C (-0.0145 is -0.01 everywhere), and the ratio is worked out from it."""
     monkeypatch.setattr(trend, "_mk_sen", lambda t, x, k: (per_year, lo, hi, 0.001, False, False, 0.0))
     r = compute_trend(ts(synth(45)[:-6]))
     w, h = r["world"], r["headline_rate"]
@@ -549,6 +548,19 @@ def test_world_local_rate_is_the_headline_number_over_the_same_months(refs, monk
     assert w["text"].endswith(f" Here: {shown.lstrip('+')} °C per decade.")
     if w["ratio"] is not None:
         assert w["ratio"] == float(q(Decimal(repr(want)) / Decimal(repr(w["world_rate"])), "0.1"))
+
+
+def test_world_rates_are_the_numbers_shown_when_the_windows_differ(refs, monkeypatch):
+    """The record runs past the land reference, so the page has only local_rate: 0.0946 went to 0.095, which it showed as
+    +0.10 beside "Here: 0.09". The fields are now the shown rates, and the ratio is theirs (0.09 / 0.26 is 0.3; 0.095 /
+    0.26 is 0.4)."""
+    monkeypatch.setattr(trend, "_mk_sen", lambda t, x, k: (0.00946, 0.002, 0.016, 0.001, False, False, 0.0))
+    monkeypatch.setattr(trend, "_pair_slopes", lambda t, x: np.array([0.02604]))
+    r = compute_trend(ts(synth(45)))
+    w = r["world"]
+    assert w["window"]["end"] == "2025-06" and r["fit"]["end"] == "2025-12"
+    assert (w["local_rate"], w["world_rate"], w["ratio"]) == (0.09, 0.26, 0.3)
+    assert w["text"].endswith(" warmed 0.26 °C per decade. Here: 0.09 °C per decade.")
 
 
 def test_headline_text_is_the_shown_slope_rounded():

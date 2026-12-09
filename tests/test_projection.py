@@ -148,6 +148,18 @@ def test_battery_readouts(battery):
     assert r["more_than_today"] == {"value": 292, "text": "about 29 cm more than today", "approximate": True}
 
 
+@pytest.mark.parametrize("gid,low,high,rng,said", [  # AR6's own 2050 values at three gauges
+    (14, 11, 177, "+1 to +18 cm", "between 1 and 18 cm higher"),  # each end alone read "+1.1 to +18"
+    (18, -28, 143, "−3 to +14 cm", "between 3 cm lower and 14 cm higher"),
+    (30, -229, -73, "−23 to −7 cm", "between 7 and 23 cm lower"),
+])
+def test_by_2050_range_ends_share_their_decimals_as_the_plain_line(gid, low, high, rng, said):
+    p = compute_trend(psmsl_series(gid, "x", 60.0, 25.0, MONTHS, [7000.0] * len(MONTHS)))["projection"]
+    b = p["readouts"]["by_2050"]
+    assert (p["location"]["id"], b["low"], b["high"]) == (gid, low, high)
+    assert b["text"].endswith(f" (likely {rng})") and said in p["scenarios"][1]["plain"][1]
+
+
 def test_a_window_keeps_the_whole_records_now_and_projection(monkeypatch):
     """Like the baseline, `now` and `projection` come from the whole series: "now" is the latest 12 months, never
     the end of a window. The trend itself is still the window's."""

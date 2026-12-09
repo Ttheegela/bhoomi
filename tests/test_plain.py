@@ -92,8 +92,8 @@ def test_delhi_hottest_day():
 def test_chennai_rain_models_disagree():
     """The disagreement and the range lead; no middle value and no "For every 100 mm", which would read as a direction."""
     assert plain_lines(trend("chennai_rain")) == [
-        "Around 2050, climate models disagree on wetter or drier here: compared with 1995 to 2014, 8 in 10 of them put it "
-        "between 3% less and 24% more rain, on the intermediate emissions path.", AGREE]
+        "Around 2050, climate models disagree on wetter or drier here: compared with 1995 to 2014, 8 in 10 of them put a "
+        "year's rain between 3% less and 24% more, on the intermediate emissions path.", AGREE]
 
 
 def test_the_battery_very_high_emissions_2100_is_in_whole_cm():
@@ -210,11 +210,15 @@ def test_rain_less():
     assert lines[2].endswith(f"would bring about 95{NB}mm.")
 
 
-def test_rain_disagree_with_an_end_at_zero():
-    p, r = cm6(4.0, 0.0, 8.0, disagree=True)
+@pytest.mark.parametrize("p10,p90,rng", [
+    (0.0, 8.0, "between no change and 8.0% more"), (-8.0, 0.0, "between 8.0% less and no change"),
+    (2.0, 16.0, "between 2% and 16% more"), (-12.0, -1.0, "between 1% and 12% less"),
+])
+def test_rain_disagree_names_a_years_rain_once(p10, p90, rng):
+    p, r = cm6(4.0, p10, p90, disagree=True)
     assert scenario_lines("precip", p, r) == [
-        "Around 2050, climate models disagree on wetter or drier here: compared with 1995 to 2014, 8 in 10 of them put it "
-        f"between no change and 8.0% more rain, on {PATH}.", AGREE]
+        "Around 2050, climate models disagree on wetter or drier here: compared with 1995 to 2014, 8 in 10 of them put a "
+        f"year's rain {rng}, on {PATH}.", AGREE]
 
 
 def test_cmip6_value_of_zero_drops_line_3():

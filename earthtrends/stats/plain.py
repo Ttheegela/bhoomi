@@ -85,7 +85,7 @@ def scenario_lines(variable: str, projection: dict, row: dict, year: int | None 
     rng = range_text(variable, _d(lo), _d(hi), unit)
     if variable == "precip" and row["disagree"][w_i]:  # no middle value: the models don't agree on its direction
         return [f"Around {year}, climate models disagree on wetter or drier here: compared with {BASE}, 8 in 10 of them "
-                f"put it {rng}, on {path}.", AGREE]
+                f"put {THING[variable]} {rng.removesuffix(' rain')}, on {path}.", AGREE]
     s = sig2(_d(v), unit)
     w = WORDS[variable][s < 0]
     l1 = (f"Around {year}, climate models put {THING[variable]} here about {abs(s):f}{unit} {w} than in {BASE}, on "

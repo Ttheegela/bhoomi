@@ -104,13 +104,16 @@
   // The table's caption with no world figure: why_none only, never world.text (web/design/14-facts.md section 8)
   function noWorld(label, w) { return w.why_none ? label + ': ' + w.why_none : ''; }
   // "Compared with the world" (section 8): line 1, then line 2 in grey. wp: TDX.worldParts (null without a world figure;
-  // its ratio and range, with the server's digits, are set only for a rising or falling verdict).
+  // its ratio and range, with the server's digits, are set only for a rising or falling verdict; near: the server's fact,
+  // on the card, says the pace is not clearly different from the world's).
   function worldCell(t, wp) {
     if (!wp) return { l1: '—', l2: '' };
     var l2 = 'world ' + wp.world;
     if (!wp.ratio) return { l1: '', l2: l2 };
     if (t.world.ratio < 0) return { l1: 'Falling here, world rising', l2: l2 };
-    return { l1: wp.ratio + (wp.range ? ' (' + (t.range_kind || '95% range') + ' ' + wp.range + ')' : ''), l2: l2 };
+    var rng = wp.range && (t.range_kind || '95% range') + ' ' + wp.range;
+    if (wp.near) return { l1: 'Not clearly different', l2: (rng ? rng + '×, ' : '') + l2 }; // the range on line 2, which wraps
+    return { l1: wp.ratio + (rng ? ' (' + rng + ')' : ''), l2: l2 };
   }
 
   // Path "M..L.." per run of consecutive years; runs of one point are dropped (a gap breaks the line).

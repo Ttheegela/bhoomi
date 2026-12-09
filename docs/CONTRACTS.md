@@ -190,7 +190,7 @@ From the IPCC AR6 Interactive Atlas's CMIP6 monthly data (`earthtrends/data/cmip
   "readouts": {
     "now": {"value": 0.62, "units": "degC", "kind": "12-month mean", "start": "2025-07", "end": "2026-06", "n": 12, "text": "+0.62 °C", "label": "the 12 months to June 2026"},
     "by_2050": {"scenario": "ssp245", "window": [2041, 2060], "p50": 1.7, "low": 1.3, "high": 2.2, "range_kind": "range across climate models (10th–90th percentile)", "text": "+1.7 °C (range across climate models +1.3 to +2.2 °C)", "disagree": null},
-    "more_than_today": null}},
+    "more_than_today": null},
   "caveat": "A 1° grid cell is about 100 km wide, so hills or a coast nearby can make the change here differ.",
   "models_note": "These are the climate models' raw results. The IPCC's assessed warming, which also uses past observations, is a little lower for the world as a whole.",
   "baseline_record": {"id": "power", "name": "NASA POWER (MERRA-2)"},
