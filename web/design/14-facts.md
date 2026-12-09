@@ -87,6 +87,7 @@ The stats lane writes them; the page never builds or edits them. The copy for ea
 | Row | Line 1 | Line 2 |
 |---|---|---|
 | Clear verdict, ratio ≥ 0 | "{ratio}× ({range_kind} {ratio_low} to {ratio_high})": "1.5× (95% range 1.0 to 2.0)" | "world +3.3 mm a year" |
+| Clear verdict, `fact` says "not clearly different from" (§7) | "Not clearly different" | "{range_kind} {ratio_low} to {ratio_high}×, world {rate}": "95% range 0.7 to 1.4×, world +0.35 °C per decade" (line 2 wraps, so the column stays narrow) |
 | Clear verdict, ratio < 0 | "Falling here, world rising" | "world +3.3 mm a year" |
 | World rates, no ratio | none | "world +0.35 °C per decade" |
 | No world figure | "—" | none |
