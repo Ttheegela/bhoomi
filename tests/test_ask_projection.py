@@ -4,6 +4,7 @@ fake that calls only detect_trend, as the live one did. The records are made up 
 are the real AR6 and CMIP6 packs. Offline; every expected figure comes from the code, never typed here."""
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -13,8 +14,10 @@ from evals import run
 from earthtrends.agent import guidance, loop, projection_answer, providers, ratelimit, tools
 from earthtrends.app import app
 from earthtrends.stats import compute_trend
+from earthtrends.stats import guidance as stats_guidance, meaning as stats_meaning, plain as stats_plain
+from earthtrends.stats import projection as stats_projection, trend as stats_trend
 from earthtrends.stats.plain import scenario_lines
-from earthtrends.stats.projection import MODELS_NOTE
+from earthtrends.stats.projection import MODELS_NOTE, REGIONAL
 
 RW = Path(__file__).parent / "fixtures" / "rework"
 
@@ -114,7 +117,7 @@ def test_the_answer_gives_the_year_and_path_asked_for(ask, question, r, path, ye
     voice = ask(question + " Explain in simple words.", [r], "[GUIDANCE]", voice=True)
     for a in (typed, simple, voice):
         assert lead(a)[:len(want)] == [f"{r['meaning']['headline']} {want[0]}", *want[1:]]
-        assert "2050" not in "\n".join(lead(a)) and not guidance._DENIES.search(a)
+        assert "2050" not in "\n".join(lead(a)) and not projection_answer._NONE.search(a)
         notes = a.count(MODELS_NOTE) + a.count(guidance.VOICE_NOTE)
         assert notes == (1 if r["variable"] == "air_temp" else 0)
 
@@ -125,19 +128,93 @@ def test_sandy_hook_is_the_reviewers_projection():
     assert [row[k][i] for k in ("p50", "p17", "p83")] == [1119, 909, 1430]
 
 
-# What the live model wrote for them.
-DENIALS = ["We have no very high emissions projection.", "It has no figure for high emissions or for the late century.",
-           "The experts' projection we have is for 2050, not the end of this century."]
+# ---- a sentence that denies what the opening gives goes; nothing else does ----
+
+# the first three are what the live model wrote
+DENIALS = ["We have no very high emissions projection.", "It has no figure for very high emissions or for the late century.",
+           "The experts' projection we have is for 2050, not the end of this century.",
+           "There isn't a projection for 2100 here.", "There aren’t any estimates on the very high path.",
+           "Unfortunately a figure for 2100 is not available.", "The projection doesn't go to 2100.",
+           "We don't have a number for the end of the century."]
+LAND = "This is the sea measured against the land, so the land rising or sinking is part of it."
 
 
 @pytest.mark.parametrize("denial", DENIALS)
-def test_a_reply_that_says_we_have_none_is_never_returned(ask, denial):
+def test_only_the_denying_sentence_is_removed(ask, denial):
     question, r, path, year = REVIEW[0]
-    good = "This is the sea measured against the land, so the land rising or sinking is part of it. [GUIDANCE]"
-    a = ask(question, [r], f"{denial.replace('2050', 'mid-century')} [GUIDANCE]", good)
-    assert loop.DENIED_ASK in ask.fake.starts[-1] and good.split(" [")[0] in a and denial not in a
-    a = ask(question, [r], denial, denial)  # again after the retry: code answers from the result
-    assert loop.FOUND_HEAD in a and not guidance._DENIES.search(a) and lines(r, path, year)[0] in a
+    note = REGIONAL.replace("1° ", "")  # the local-sinking warning, as the model passes it on
+    a = ask(question, [r], f"{LAND} {denial} {note}\n\n{denial} [GUIDANCE]")
+    assert f"{LAND} {note}" in a and denial not in a and len(ask.fake.starts) == 1  # no retry, no other answer
+    assert loop.FOUND_HEAD not in a and lines(r, path, year)[0] in a
+
+
+REGIONAL_GAUGES = [trend("battery_sea_level", {"name": n, "lat": la, "lon": lo}, GAUGE + i) for n, la, lo, i in (
+    ("New Canal Station", 30.0272, -90.1133, "8761927"), ("Tacoma", 47.2667, -122.4133, "9446484"),
+    ("New Haven", 41.2833, -72.9083, "8465705"))]
+
+
+def strings(x):
+    return ([x] if isinstance(x, str) else [t for v in (x.values() if isinstance(x, dict) else x) for t in strings(v)]
+            if isinstance(x, (dict, list, tuple)) else [])
+
+
+def test_every_sentence_our_tools_write_survives():
+    """New Orleans, Tacoma and New Haven have no AR6 gauge: their location_note says "has no projection at a tide gauge
+    close enough, so ... local sinking may differ", and must reach the visitor."""
+    fixed = [v for m in (stats_projection, stats_trend, stats_meaning, stats_guidance, projection_answer, stats_plain)
+             for v in vars(m).values() if isinstance(v, (str, dict, tuple))]
+    said = [t for t in strings(fixed) if " " in t and t[:1].isupper() and t.endswith(".")]
+    assert {REGIONAL, stats_projection.NONE, stats_projection.NO_VALUE, stats_trend.WORLD_FLAT} <= set(said)
+    for r in (*REGIONAL_GAUGES, SANDY_HOOK, BATTERY, DELHI, PRINCETON, trend("chennai_rain"), trend("seattle_air_temp_no_change")):
+        assert r not in REGIONAL_GAUGES or r["projection"]["location"]["note"] == REGIONAL
+        for years, paths in (([2100], []), ([2090], ["high"]), ([2050], ["low", "very high"]), ([], ["very high"])):
+            q = guidance.for_question(r, years, paths, True)
+            calls = [{"name": "detect_trend", "arguments": args(r), "result": q, "error": None}]
+            for t in said + [x for x in strings(loop.model_view(q)) if " " in x]:
+                assert loop.without_denials(t, calls) == t, (t, years, paths)
+
+
+@pytest.mark.parametrize("sentence", [
+    "The projection for 2100 is not a prediction.", "The 2100 projection does not include extra local sinking.",
+    "This is the past trend, not a projection to 2100.", "There is no clear change in the figures up to 2100.",
+    "The projection for very high emissions does not say how summers alone would change.",
+    "There is no doubt the projection for 2100 depends on emissions.", "We have no projection for 2150.",
+    "We have no low emissions projection."])
+def test_a_true_sentence_about_the_asked_year_stays(sentence):
+    r = guidance.for_question(BATTERY, [2100], ["very high"], False)
+    assert not projection_answer.denies(sentence, r)
+
+
+@pytest.mark.parametrize("r,years,paths", [(DELHI, [2070], []), (BATTERY, [2300], []), (BATTERY, [2100], ["rcp85"])])
+def test_never_when_the_opening_gives_another_row_or_none(r, years, paths):
+    q = guidance.for_question(r, years, paths, False)
+    assert q["asked"]["note"] and not projection_answer.denies(f"We have no projection for {(years or [2050])[0]}.", q)
+    empty = json.loads(json.dumps(PRINCETON))
+    for k in ("p10", "p50", "p90"):
+        next(s for s in empty["projection"]["scenarios"] if s["id"] == "ssp126")[k][2] = None
+    assert not projection_answer.denies("There is no value for 2090.", guidance.for_question(empty, [2090], ["low"], False))
+
+
+def test_one_result_without_a_projection_keeps_the_sentence(ask):
+    a = ask("How will the sea in New York and the water in Punjab be in 2100?", [BATTERY, PUNJAB],
+            "There is no projection for the water at the end of the century. [GUIDANCE]")
+    assert "There is no projection for the water at the end of the century." in a
+
+
+def test_a_future_question_with_no_lookup_is_asked_once_more(ask):
+    question, r, path, year = REVIEW[0]
+    ask.load([r], LAND + " [GUIDANCE]")
+    reply = {"tool_calls": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost_usd": 0.0}}
+    ask.fake.script.insert(0, {**reply, "text": "We have no projection that far ahead."})
+    a = loop.ask(question, model="fake:m")["answer"]
+    assert ask.fake.starts == [question, question + loop.FUTURE_LOOKUP] and ask.fake.script == []
+    assert lines(r, path, year)[0] in a and "that far ahead" not in a
+    ask.load([], "unused")
+    which = {**reply, "text": "Which Springfield do you mean?"}
+    ask.fake.script = [which, which]  # it really has nothing to look up: the second reply is the answer
+    assert loop.ask("How hot will Springfield be in 2090?", model="fake:m")["answer"] == which["text"]
+    ask.fake.script = [{**reply, "text": "It is the IPCC's highest path."}]  # what a word means: no lookup asked for
+    assert loop.ask("What does SSP5-8.5 mean?", model="fake:m")["answer"] == "It is the IPCC's highest path."
 
 
 def test_saying_so_is_fine_when_there_is_no_projection(ask):
@@ -169,7 +246,7 @@ def test_the_nearest_year_or_path_with_what_the_data_cover(ask, r, when, year, n
     want = lines(r, "intermediate", year)
     a = ask(f"What will it be like there {when}?", [r], "[GUIDANCE]")
     assert lead(a)[:3] == [f"{r['meaning']['headline']} {note} {want[0]}", *want[1:]]
-    assert (projection_answer.AFTER_2100 in a) is (year > 2100) and not guidance._DENIES.search(a)
+    assert (projection_answer.AFTER_2100 in a) is (year > 2100) and not projection_answer._NONE.search(a)
 
 
 def test_several_years_and_paths_get_line_one_each(ask):
@@ -193,6 +270,27 @@ def test_no_models_note_when_the_asked_path_has_no_value(ask):
 @pytest.mark.parametrize("question,want", [
     ("How high could the sea be in 2100 if emissions are very high?", ([2100], ["very high"], False)),
     ("How high will the sea be with low emissions?", ([], ["low"], False)),
+    # B: a number is a year only after a time word, joined to another, or as a decade
+    ("I'm building a 2400 square foot house in Lower Manhattan. Is sea level rising there?", ([], [], False)),
+    ("I live at 2100 Broadway. Is the sea rising?", ([], [], False)), ("I have 2500 dollars for it", ([], [], False)),
+    ("I'm extending my house to 2100 square feet", ([], [], False)), ("How high in 2500?", ([], [], False)),
+    ("Compare 2050 and 2100", ([2050, 2100], [], False)), ("between 2050 and 2100", ([2050, 2100], [], False)),
+    ("What is the projection for 2100?", ([2100], [], False)), ("in the year 2090", ([2090], [], False)),
+    ("around 2050, or until 2100", ([2050, 2100], [], False)), ("How hot in the 2090s?", ([2090], [], False)),
+    ("How high will the sea be in 50 years?", ([date.today().year + 50], [], False)),
+    ("Will it flood over the next 30 years?", ([date.today().year + 30], [], False)),
+    ("How much has the sea risen in 50 years?", ([], [], True)),
+    # C: both, polite forms, and "faster than predicted"
+    ("Could you tell me how much the sea has risen in New York?", ([], [], True)),
+    ("Can you say how much hotter Delhi has got?", ([], [], True)), ("Would you say it has warmed?", ([], [], True)),
+    ("Is the sea rising faster than predicted?", ([], [], True)), ("Has it risen faster than predicted?", ([], [], True)),
+    ("How much will the sea have risen by 2100?", ([2100], [], False)),
+    ("How much has it risen, and how high will it be in 50 years?", ([date.today().year + 50], [], True)),
+    # D: other names for our paths, and codes we don't have
+    ("with the highest emissions", ([], ["very high"], False)), ("What is the worst case?", ([], ["very high"], False)),
+    ("best and worst case, 2050 with 2100", ([2050, 2100], ["low", "very high"], False)),
+    ("a worst-case scenario for 2100", ([2100], ["very high"], False)), ("the lowest emissions path", ([], ["low"], False)),
+    ("on RCP8.5 in 2100", ([2100], ["rcp85"], False)), ("RCP 4.5 or SSP5", ([], ["rcp45", "ssp5"], False)),
     ("And on SSP5-8.5?", ([], ["very high"], False)), ("ssp370 in the 2090s", ([2090], ["high"], False)),
     ("Compare low- and high-emissions paths late this century", ([2100], ["low", "high"], False)),
     ("if emissions turn out to be moderate", ([], ["intermediate"], False)),
@@ -200,9 +298,9 @@ def test_no_models_note_when_the_asked_path_has_no_value(ask):
     ("How high will the tide be if emissions are not high?", ([], [], False)),
     ("How much has the sea risen in New York?", ([], [], True)), ("Did it get hotter in Delhi?", ([], [], True)),
     ("Is it warmer than 50 years ago?", ([], [], True)), ("Has it risen since the end of the 19th century?", ([], [], True)),
-    ("Has it been getting hotter? Will summers be worse when I'm older?", ([], [], False)),
+    ("Has it been getting hotter? Will summers be worse when I'm older?", ([], [], True)),
     ("I have a house in Miami. Is the sea rising?", ([], [], False)),
-    ("How much has the sea risen, and how high will it be in 2100?", ([2100], [], False))])
+    ("How much has the sea risen, and how high will it be in 2100?", ([2100], [], True))])
 def test_what_a_question_asks(question, want):
     assert projection_answer.asked(question) == want
 
@@ -210,11 +308,60 @@ def test_what_a_question_asks(question, want):
 @pytest.mark.parametrize("question,want", [
     ("And if emissions are very high?", ([2100], ["very high"], False)), ("ok what about Jakarta?", ([2100], [], False)),
     ("Explain in simple words.", ([2100], [], False)), ("And in 2050?", ([2050], [], False)),
+    ("And how much has it risen so far?", ([], [], True)), ("What about the last 50 years?", ([], [], True)),
+    ("So what if it's the worst case?", ([2100], ["very high"], False)), ("But in Miami?", ([2100], [], False)),
+    ("Then with low emissions?", ([2100], ["low"], False)), ("With very high emissions?", ([2100], ["very high"], False)),
+    ("Under SSP3-7.0?", ([2100], ["high"], False)), ("If emissions stay low?", ([2100], ["low"], False)),
     ("Is it getting hotter in Delhi with high emissions?", ([], ["high"], False))])  # on its own: nothing carried over
 def test_a_follow_up_keeps_the_year_before_it(question, want):
     history = [{"role": "user", "content": "How high will the sea be in New York in 2100?"},
                {"role": "assistant", "content": "By 2090 ..."}]
     assert projection_answer.asked(question, history) == want
+
+
+def test_a_future_follow_up_takes_no_past():
+    history = [{"role": "user", "content": "How much has the sea risen in Miami?"}, {"role": "assistant", "content": "..."}]
+    assert projection_answer.asked("What about Seattle?", history) == ([], [], True)
+    assert projection_answer.asked("And in 2100?", history) == ([2100], [], False)
+
+
+BOTH = "How much has the sea risen, and how high will it be in 2100?"
+
+
+def test_a_question_about_both_gives_the_total_then_the_year_asked_for(ask):
+    want = [f"{BATTERY['meaning']['headline']} {guidance.total(BATTERY)}", *lines(BATTERY, "intermediate", 2100)]
+    for a in (ask(BOTH, [BATTERY], "[GUIDANCE]"), ask(f"{BOTH} Explain in simple words.", [BATTERY], "[GUIDANCE]"),
+              ask(f"{BOTH} Explain in simple words.", [BATTERY], "[GUIDANCE]", voice=True)):
+        assert lead(a) == want
+    two = lead(ask(BOTH, [SANDY_HOOK, BATTERY], "[GUIDANCE]"))  # two places: the same order in each one's line
+    assert two[1] == f"The Battery, sea level: {' '.join(want[:2])}"
+
+
+def test_a_2400_square_foot_house_is_no_year(ask):
+    a = ask("I'm building a 2400 square foot house in Lower Manhattan. Is sea level rising there?", [BATTERY], "[GUIDANCE]")
+    assert lead(a) == [f"{BATTERY['meaning']['headline']} {BATTERY['plain'][0]}", *BATTERY["plain"][1:]]
+
+
+def test_a_path_we_do_not_have_is_never_silently_the_middle_one(ask):
+    a = ask("How high will the sea be in 2100 on RCP8.5?", [BATTERY], "[GUIDANCE]")
+    assert lead(a)[0] == (f"{BATTERY['meaning']['headline']} {projection_answer.PATHS_TEXT} "
+                          f"{lines(BATTERY, 'intermediate', 2100)[0]}")
+
+
+def test_the_last_year_is_kept_when_too_many_are_asked_for(ask):
+    a = ask("How high will the sea be in 2050 and 2100 on the low, intermediate, high and very high paths?", [BATTERY], "[GUIDANCE]")
+    assert len(lead(a)) == projection_answer.MAX_ASKED and all("By 2100" in x for x in lead(a))
+
+
+def test_what_values_after_2100_come_from_is_said_once(ask):
+    a = ask("How high will the sea be at Sandy Hook and New York in 2150?", [SANDY_HOOK, BATTERY], "[GUIDANCE]")
+    assert a.count(projection_answer.AFTER_2100) == 1 and lead(a)[2] == projection_answer.AFTER_2100
+
+
+def test_the_coverage_notes_give_the_number_check_only_their_years():
+    """"every 10 years" and "the 20 years around it" let a made-up 10 cm or 20 cm through."""
+    assert loop._pool([projection_answer.SEA_YEARS_TEXT, projection_answer.PATHS_TEXT], []) == [2020, 2150]
+    assert loop._pool(projection_answer.CMIP6_YEARS_TEXT, []) == [2030, 2050, 2090]
 
 
 # ---- get_projection's texts (owner's decisions and the scientist's review, 2026-12) ----
@@ -404,3 +551,11 @@ def test_places_with_records_over_different_years_say_so(ask):
     near = trend("battery_sea_level", {"name": "Sandy Hook", "lat": 40.47, "lon": -74.01}, GAUGE + "8531680", "1932")
     for pair in ([SANDY_HOOK, BATTERY], [near, BATTERY], [BATTERY]):  # the same or nearly the same years, or one place
         assert "different years" not in ask("Is the sea rising faster there?", pair, "It is rising. [GUIDANCE]")
+
+
+def test_one_point_with_two_sources_is_one_place():
+    """PSMSL names The Battery "New York (The Battery)"; a source whose verdict differs is picked too."""
+    psmsl = trend("battery_sea_level", {"name": "New York (The Battery)", "lat": 40.7, "lon": -74.0133}, start="1994")
+    psmsl = {**psmsl, "verdict": "no_clear_change", "source": {**loop.SOURCES["psmsl"]}}
+    calls = [{"name": "detect_trend", "arguments": args(BATTERY), "result": r, "error": None} for r in (BATTERY, psmsl)]
+    assert len(guidance.picked(calls)) == 2 and guidance.different_years(calls) == ""

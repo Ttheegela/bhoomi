@@ -192,7 +192,7 @@ def test_rain_model_range_and_the_wetter_end(monkeypatch):
                                                       "high, or one of: ssp126_medium, "),
     ({"variable": "sea_level", "scenario": "ssp370_low"}, "Unknown scenario 'ssp370_low'"),
     ({"variable": "air_temp", "scenario": "ssp245_medium"}, "Unknown scenario 'ssp245_medium'"),
-    ({"variable": "sea_level", "year": 2055}, "Sea-level projections are given for 2020 to 2150, every 10 years."),
+    ({"variable": "sea_level", "year": 2055}, "Sea-level projections are given for 2020 to 2150, every ten years."),
     ({"variable": "air_temp", "year": 2100}, "Climate-model projections are given for 2030, 2050 and 2090"),
     ({"variable": "nope"}, "Unknown variable 'nope'"),
     ({"variable": "air_temp", "lat": 91}, "Latitude must be between -90 and 90"),

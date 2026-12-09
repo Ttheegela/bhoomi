@@ -121,7 +121,9 @@ def test_two_places_get_line_one_each(fake, monkeypatch):
     a, out = ask(fake, monkeypatch, PLANNER, [DELHI, PRINCETON], text)
     lines = lead_of(a)
     assert lines[0] == f"Delhi, hottest day of the month: {guidance.RECORDS_DISAGREE} {DELHI['plain'][0]}"
-    assert lines[-1] == f"Princeton, air temperature: {PRINCETON['meaning']['headline']} {PRINCETON['plain'][0]}"
+    # "Has it been getting hotter?" asks about the past too: the total first (Delhi's records disagree: none there)
+    assert lines[-1] == (f"Princeton, air temperature: {PRINCETON['meaning']['headline']} {guidance.total(PRINCETON)} "
+                         f"{PRINCETON['plain'][0]}")
     assert not {*DELHI["plain"][1:], *PRINCETON["plain"][1:]} & set(lines)  # line 1 only
     assert loop.invented_numbers(a, loop.model_results(out["tool_calls"])) == []
 

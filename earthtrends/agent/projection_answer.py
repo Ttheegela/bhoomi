@@ -16,9 +16,9 @@ from earthtrends.stats.trend import PROJECTION
 YEAR = 2050
 SEA_YEARS = tuple(range(2020, 2151, 10))
 CMIP6_YEARS = (2030, 2050, 2090)
-SEA_YEARS_TEXT = "Sea-level projections are given for 2020 to 2150, every 10 years."
-CMIP6_YEARS_TEXT = ("Climate-model projections are given for 2030, 2050 and 2090, each the average of the 20 years "
-                    "around it.")  # no brackets: Ask says it aloud too
+SEA_YEARS_TEXT = "Sea-level projections are given for 2020 to 2150, every ten years."
+CMIP6_YEARS_TEXT = ("Climate-model projections are given for 2030, 2050 and 2090, each the average of the twenty "
+                    "years around it.")  # no brackets, and no number but its years: Ask says it too
 NAMED = {"low": "ssp126", "intermediate": "ssp245", "high": "ssp370", "very high": "ssp585"}
 PATHS = {  # AR6 WGI SPM Box SPM.1, in plain words
     "ssp126": "Low emissions (SSP1-2.6): the world's emissions fall to net zero around or after 2050.",
@@ -180,86 +180,137 @@ def from_result(r: dict, scenario: str | None, year: int) -> dict:
     }
 
 
-# ---- Ask: the year and the emissions path a question names (design 16 §4) ----
+# ---- Ask: what a question asks about the future and the past (design 16 §4) ----
 
 PATHS_TEXT = "The experts' projections here cover four emissions paths: low, intermediate, high and very high."
 MAX_ASKED = 4  # year and path pairs answered at once: all four paths, or two years on two paths
-_YEAR = re.compile(r"(?<![\w.,$€£])(2\d{3})(?:s\b)?(?![\w%°]|[.,]\d"
-                   r"|\s*(?:mm|cm|km|m|ft|feet|met(?:re|er)s?|miles?|people)\b)", re.I)  # not "2100 mm" or "2,100"
+LAST_YEAR = 2300  # a later "year" is some other number
+_Y = r"2[0-3]\d\d(?:s\b)?"
+# A year after a time word ("by 2100"), two or more joined ("2050 and 2100") or a decade ("the 2090s"); never a bare
+# number ("a 2100 square foot house", "2100 Broadway") or an amount ("to 2100 square feet").
+_YEARS = re.compile(r"(\b(?:in|by|around|until|till|through|to|for|year|after|before|beyond|between)\s+(?:the\s+)?)?"
+                    rf"(?<![\w.,$€£-])({_Y}(?:(?:\s*(?:,|and|or|to|with|vs\.?|[-–])\s*)+{_Y})*)"
+                    r"(?![\w%°]|[.,]\d|\s*(?:sq\b|square|f(?:ee|oo)?t\b|dollars?|people|[cmk]?m\b|met(?:re|er)|mile))", re.I)
+_IN_YEARS = re.compile(r"\b(?:in|next)\s+(\d{1,3})\s+years?\b", re.I)  # "in 50 years", "over the next 30 years"
 _OF = r"[ -](?:(?:in|of)[ -])?(?:the[ -]|this[ -])?(?:21st[ -])?century\b"
 _PERIODS = ((re.compile(rf"\b(?:end|later?){_OF}", re.I), 2100), (re.compile(rf"\bmid(?:dle)?{_OF}", re.I), 2050))
-_LEVEL = r"(?:very[ -](?:high|low)|high|low|intermediate|medium|moderate)"
+
+_LEVEL = r"(?:very[ -](?:high|low)|high(?:est)?|low(?:est)?|intermediate|medium|moderate)"
 _LEVELS = rf"{_LEVEL}(?:-?(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|to|versus|vs\.?)\s+){_LEVEL})*"
 # "very high emissions", "a low or high emissions path"; "if emissions are (stay, turn out to be) very high"
 _PATH = re.compile(rf"\b({_LEVELS})[ -]+(?:(?:carbon|co2|greenhouse[ -]gas)[ -]+)?(?:emissions?|path(?:way)?s?|scenarios?)\b"
                    r"|\bemissions?\s+(?:(?:are|is|were|be|been|being|stay|stayed|remain|keep|kept|get|go|going|become"
-                   rf"|continue|turn|out|to|still|at|on|a|the|too|so)\s+){{0,6}}({_LEVELS})\b", re.I)
-_SSP = re.compile(r"\bssp[\s-]?(\d)[\s‐‑–-]?(\d)\.?(\d)\b", re.I)
-_CODE = {sid.removeprefix("ssp"): name for name, sid in NAMED.items()}
-# A follow-up that leans on the turn before it: "What about Jakarta?", "And if emissions are high?", "Say it simply."
-_FOLLOW_UP = re.compile(r"\s*(?:ok(?:ay)?\b[,.]?\s*)?(?:and|what about|how about|what if|in (?:simple|plain|everyday)"
-                        r"|(?:can you |please )?(?:explain|say|put)(?: (?:it|that|this))? (?:simply|in|like)"
-                        r"|what (?:does|do) (?:it|that|this))\b", re.I)
-# A question about the past: "How much has the sea risen?", "Did it get hotter since 1990?"; not "I have a house".
+                   rf"|continue|turn|out|to|still|at|on|a|the|too|so)\s+){{0,6}}({_LEVELS})\b|\b((?:(?:worst|best)(?:[ -]| and | or ))+case)\b", re.I)
+_SAME = {"highest": "very high", "worst": "very high", "lowest": "low", "best": "low", "medium": "intermediate",
+         "moderate": "intermediate"}  # our highest and lowest path
+_CODES = re.compile(r"\b(ssp|rcp)[\s-]?(\d(?:[\s.‐‑–-]?\d){0,2})\b", re.I)
+
+# About the past: "How much has the sea risen?", "since 1990", "rising faster than predicted"; not "I have a house", nor
+# "How much will it have risen by 2100?" (_WILL_HAVE; "Could you tell me how much ..." is only polite).
 _PAST = re.compile(r"(?<!\bI )(?<!\bwe )(?<!\byou )(?<!\bthey )\b(?:has|have|had|did)\s+(?!(?:an?|to|you|we|I|my|our)\b)\w"
-                   r"|\bsince (?:1[5-9]|20)\d\d\b|\bso far\b|\balready\b|\bago\b|\b(?:in|over|during) the (?:last|past)\b",
-                   re.I)
-_FUTURE = re.compile(r"\b(?:will|would|could|might|going to|future|later|next|older|project\w*|predict\w*|forecast\w*"
-                     r"|expect\w*)\b", re.I)
+                   r"|\bsince (?:the )?(?:1[5-9]|20)\d\d|\bso far\b|\balready\b|\bago\b|\bin the past\b"
+                   r"|\b(?:last|past) (?:[\w-]+ ){0,2}(?:years?|decades?|century)\b"
+                   r"|\bthan (?:predicted|projected|expected|forecast)\b", re.I)
+_WILL_HAVE = re.compile(r"\b(?:will|would|could|might)\b(?! you)[^,.;?!]*?\bhave\b", re.I)
+# A follow-up that leans on the turn before it: "What about Jakarta?", "With high emissions?", "Say it simply."
+_FOLLOW_UP = re.compile(r"\s*(?:ok(?:ay)?\b[,.]?\s*)?(?:and|so|but|then|with|under|if|what about|how about|what if"
+                        r"|in (?:simple|plain|everyday)|what (?:does|do) (?:it|that|this)"
+                        r"|(?:can you |please )?(?:explain|say|put)(?: (?:it|that|this))? (?:simply|in|like))\b", re.I)
+
+
+def _past(text: str) -> bool:
+    return bool(_PAST.search(_WILL_HAVE.sub(" ", text)))
 
 
 def _years(text: str) -> list[int]:
-    ys = {int(y) for y in _YEAR.findall(text)} | {y for rx, y in _PERIODS if rx.search(text)}
-    return sorted(y for y in ys if y > date.today().year)
+    now, ys = date.today().year, {y for rx, y in _PERIODS if rx.search(text)}
+    for time, run in _YEARS.findall(text):
+        some = re.findall(r"\d{4}", run)
+        if time or len(some) > 1 or run[-1] in "sS":
+            ys |= set(map(int, some))
+    for m in _IN_YEARS.finditer(text):  # "How much has it risen in 50 years?" looks back
+        if not _past(re.split(r"[,.;?!]|\band\b", text[:m.start()])[-1]):
+            ys.add(now + int(m[1]))
+    return sorted(y for y in ys if now < y <= LAST_YEAR)
 
 
 def _paths(text: str) -> list[str]:
-    """NAMED's names, in the question's order; a path we have no data for ("very low", another SSP code) stays as it
-    is, outside NAMED."""
-    text = re.sub(r"\bhow (?:high|low)\b", " ", text, flags=re.I)  # "How high ..." names no path
-    out = [_CODE.get("".join(d), "ssp" + "".join(d)) for d in _SSP.findall(text)]
-    for m in _PATH.finditer(text):
-        out += [re.sub(r"[ -]+", " ", x.lower()) for x in re.findall(_LEVEL, m[1] or m[2], re.I)]
-    return list(dict.fromkeys("intermediate" if x in ("medium", "moderate") else x for x in out))
+    """NAMED's names; a path we have no data for ("very low", "rcp85", "ssp119") stays as it is, outside NAMED."""
+    codes = {sid: name for name, sid in NAMED.items()}
+    out = [kind.lower() + re.sub(r"\D", "", digits) for kind, digits in _CODES.findall(text)]
+    for m in _PATH.finditer(re.sub(r"\bhow (?:high|low)\b", " ", text, flags=re.I)):  # "How high ..." names no path
+        out += [re.sub(r"[ -]+", " ", x.lower()) for x in re.findall(rf"{_LEVEL}|worst|best", m[0], re.I)]
+    return list(dict.fromkeys(codes.get(x) or _SAME.get(x, x) for x in out))
 
 
 def asked(question: str, history=()) -> tuple[list[int], list[str], bool]:
-    """(future years, emissions paths, about the past) for a question: each list is [] when it names none, and it is
-    about the past only when nothing in it is about the future. A follow-up takes what it doesn't name from the turn
-    before it ("... in 2100?", then "And if emissions are very high?")."""
-    years, paths, past, future = [], [], False, False
+    """(future years, emissions paths, about the past) for a question; it can be about both. A follow-up takes what it
+    doesn't name from the turn before it ("... in 2100?", then "And if emissions are very high?"), but one about the
+    past takes no future, and one about the future no past."""
+    years, paths, past = [], [], False
     for turn in [question, *(m["content"] for m in reversed(history) if m["role"] == "user")]:
+        past = not (years or paths) and _past(turn)
         years, paths = years or _years(turn), paths or _paths(turn)
-        past, future = past or bool(_PAST.search(turn)), future or bool(_FUTURE.search(turn))
-        if not _FOLLOW_UP.match(turn):
+        if past or not _FOLLOW_UP.match(turn):
             break
-    return years, paths, past and not (future or years or paths)
+    return years, paths, past
+
+
+def _nearest(r: dict, y: int) -> int:
+    """The year the data give that is nearest to `y` (CMIP6: the middle of the nearest 20-year window)."""
+    if r["variable"] == "sea_level":
+        return min(SEA_YEARS, key=lambda x: abs(x - y))
+    return min(r["projection"]["windows"], key=lambda w: max(w["start"] - y, y - w["end"], 0))["mid"]
 
 
 def for_question(r: dict, years: list[int], paths: list[str]) -> dict | None:
     """get_projection's lines for the years and paths a question names, at this detect_trend result's place and
     measurement; None when it names none, or there is no projection (the result's own plain lines say why). A year
-    alone keeps the default path, a path alone keeps 2050. A year the data don't give takes the nearest one they do
-    (CMIP6: the nearest 20-year window), and a path they don't have the default one; `note` then says what they cover.
-    One year and path: all its lines; more: line 1 of each (the `first` lines of `plain`). The models' note is
-    guidance.note's: `models_note` says whether a line here gives a future it belongs to."""
+    alone keeps the default path, a path alone keeps 2050. A year the data don't give takes the nearest one they do,
+    and a path they don't have the default one; `note` then says what they cover. One year and path: all its lines;
+    more: line 1 of each (the `first` lines of `plain`), the last MAX_ASKED of them, so the last year asked for is
+    always there. `given`: the years and paths asked for, when every one has its value here (denies). The models' note
+    is guidance.note's: `models_note` says whether a line here gives a future it belongs to."""
     p = r.get("projection") or {}
     if not p.get("available") or not (years or paths):
         return None
-    sea = r["variable"] == "sea_level"
-
-    def nearest(y):
-        return (min(SEA_YEARS, key=lambda x: abs(x - y)) if sea
-                else min(p["windows"], key=lambda w: max(w["start"] - y, y - w["end"], 0))["mid"])
-    got = [from_result(r, path, y) for y in dict.fromkeys(map(nearest, years or [YEAR]))
-           for path in [x for x in paths if x in NAMED] or [None]][:MAX_ASKED]
+    sea, known = r["variable"] == "sea_level", [x for x in paths if x in NAMED]
+    pairs = [(x, y) for y in dict.fromkeys(_nearest(r, y) for y in years or [YEAR]) for x in known or [None]]
+    got = [from_result(r, x, y) for x, y in pairs[-MAX_ASKED:]]
     note = [SEA_YEARS_TEXT if sea else CMIP6_YEARS_TEXT] if set(years) - set(SEA_YEARS if sea else CMIP6_YEARS) else []
+    note += [PATHS_TEXT] if len(known) < len(paths) else []
     lines = [[x for x in g["plain"] if x != p.get("models_note")] for g in got]
-    return {"note": " ".join(note + ([PATHS_TEXT] if set(paths) - set(NAMED) else [])),
-            "plain": (lines[0] if len(got) == 1 else [x[0] for x in lines])
-            + ([AFTER_2100] if any(g["when"]["note"] for g in got) else []),
+    return {"note": " ".join(note),
+            "plain": lines[0] if len(got) == 1 else [x[0] for x in lines],
             "first": len(got),
+            "after": AFTER_2100 if any(g["when"]["note"] for g in got) else "",
             "when": ", ".join(dict.fromkeys(g["when"]["text"] for g in got)),
             "scenario": ", ".join(dict.fromkeys(f"{g['scenario']['name']} ({g['scenario']['code']})" for g in got)),
             "disagree": any((g["model_range"] or {}).get("disagree") for g in got),
-            "models_note": bool(p.get("models_note")) and any(g["typical"] for g in got)}
+            "models_note": bool(p.get("models_note")) and any(g["typical"] for g in got),
+            "given": None if note or not all(g["typical"] for g in got) else
+            {"years": [y for y in years if y in {g["when"]["year"] for g in got}], "paths": known}}
+
+
+# ---- a sentence of the model's that says we have no projection for what the opening gives ----
+
+_THING = r"(?:projection|figure|estimate|value|number)s?\b|\bdata\b"
+_GAP = r"(?:(?!(?:in|of|to|and|or|for|from|the|change)\b)[\w'’-]+\s+){0,5}?"  # "no very high emissions projection"
+_NONE = re.compile(rf"\b(?:no|(?:have|has)(?:n['’]t| not)(?: got)?|there (?:is|are)(?:n['’]t| not))\s+{_GAP}(?:{_THING})"
+                   rf"|(?:n['’]t|not)\s+(?:have|give|show|offer|provide)\s+{_GAP}(?:{_THING})"
+                   rf"|(?:{_THING}).*?(?:(?:n['’]t|\bnot)\s+(?:yet\s+)?available|\bunavailable)\b", re.I)
+# "The projection we have is for 2050, not the end of this century"; "the projection doesn't go to 2100"
+_OTHER = re.compile(r"\bprojections?\b.*?(?:n['’]t|\bnot)\s+(?:(?:cover|reach|go|run|extend|for|to|until|up|as|far)\s+)*"
+                    rf"((?:the\s+)?(?:end\b|later?\b|{_Y}|{_LEVEL}).*)", re.I)
+
+
+def denies(sentence: str, r: dict) -> bool:
+    """The sentence says we have no projection, and names a year, period or path whose value the opening gives for this
+    result. Never one about a gauge (projection.location_note: "no projection at a tide gauge close enough, so ...")."""
+    given = (r.get("asked") or {}).get("given")
+    if not given or "gauge" in sentence.lower():
+        return False
+    other = _OTHER.search(sentence)
+    about = sentence if _NONE.search(sentence) else other[1] if other else ""
+    return (any(str(y) in about for y in given["years"]) or bool(set(_paths(about)) & set(given["paths"]))
+            or bool({_nearest(r, y) for y in _years(about)} & set(given["years"])))

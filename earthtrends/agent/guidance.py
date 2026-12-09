@@ -47,10 +47,10 @@ def total(r: dict) -> str:
 
 
 def for_question(r: dict, years: list[int], paths: list[str], past: bool) -> dict:
-    """The result with `asked`, what lead() and the model's view use in place of the default lines: the projection for
-    the years and paths the question names (projection_answer.for_question), or, for a question about the past, the
-    total change. Any other question: the result unchanged."""
-    a = {"past": total(r)} if past else projection_answer.for_question(r, years, paths)
+    """The result with `asked`, what lead() and the model's view use: the projection for the years and paths the question
+    names (projection_answer.for_question), in place of the default lines, and for a question about the past the total
+    change. Any other question: the result unchanged."""
+    a = (projection_answer.for_question(r, years, paths) or {}) | ({"past": total(r)} if past else {})
     return {**r, "asked": a} if a else r
 
 
@@ -74,19 +74,8 @@ def _lines(r: dict) -> list[str]:
 def plain(r: dict) -> list[str]:
     """Every line lead() can write for this result after the past clause: the model reads them as `plain`, and the
     number and period checks take them from there."""
-    return [x for x in (_asked(r).get("past"), _asked(r).get("note")) if x] + _lines(r)
-
-
-# "we have no very high emissions projection", "It has no figure for the late century", "The projection we have is for
-# 2050, not the end of this century"
-_DENIES = re.compile(r"\b(?:no|(?:n['’]t|not) (?:have|give|show|cover|include))\s+(?:[\w'’-]+\s+){0,5}?"
-                     r"(?:projection|figure|estimate)s?\b"
-                     r"|\bprojections?\b[^.!?\n]{0,60}(?:,\s*not\b|\bonly\b)[^.!?\n]{0,40}\b(?:century|2\d{3})", re.I)
-
-
-def denies(text: str, calls: list[dict]) -> bool:
-    """The text says we have no projection for what was asked, while the opening gives it for every result."""
-    return bool(calls) and all(_asked(c["result"]).get("when") for c in calls) and bool(_DENIES.search(text))
+    a = _asked(r)
+    return [x for x in (a.get("past"), a.get("note"), *_lines(r), a.get("after")) if x]
 
 
 def projection_view(p, asked: dict | None = None):
@@ -223,20 +212,21 @@ SHARED_YEARS = 0.8  # records compared sharing under this part of the longest on
 
 
 def different_years(calls: list[dict]) -> str:
-    """One sentence per measurement looked up at two or more places whose records cover clearly different years
-    (Miami 1994 to 2026, Seattle 1899 to 2026): a rate over other years is no fair comparison. Else ""."""
+    """One sentence per measurement looked up at two or more points whose records cover clearly different years
+    (Miami 1994 to 2026, Seattle 1899 to 2026): a rate over other years is no fair comparison. Else "". Two sources at
+    one point, which can name their gauge differently, are one place."""
     by: dict = {}
-    for (_, _, var), r in picked(calls):
+    for (lat, lon, var), r in picked(calls):
         p = r.get("period") or {}
         if _s(p.get("start")) and _s(p.get("end")):
-            by.setdefault(var, {}).setdefault(_s((r.get("place") or {}).get("name")),
-                                              (int(p["start"][:4]), int(p["end"][:4])))
+            by.setdefault(var, {}).setdefault((lat, lon), (_s((r.get("place") or {}).get("name")), int(p["start"][:4]),
+                                                           int(p["end"][:4])))
     names = {v["id"]: v["name"].split(" (")[0].lower() for v in tools.list_variables()}
     out = []
     for var, at in by.items():
-        shared = min(e for _, e in at.values()) - max(s for s, _ in at.values())
-        if shared < SHARED_YEARS * max(e - s for s, e in at.values()):
-            *most, last = (f"{place} {s} to {e}" for place, (s, e) in at.items())
+        shared = min(e for _, _, e in at.values()) - max(s for _, s, _ in at.values())
+        if shared < SHARED_YEARS * max(e - s for _, s, e in at.values()):
+            *most, last = (f"{place} {s} to {e}" for place, s, e in at.values())
             out.append(f"The {names.get(var, var)} records cover different years, {', '.join(most)} and {last}, so their "
                        "rates can't be compared fairly.")
     return " ".join(out)
@@ -248,10 +238,10 @@ def lead(calls: list[dict]) -> str:
     RECORDS_DISAGREE when the picked verdicts differ or the records there disagree, so it never depends on which
     record is main), then plain[0]; then plain's other lines; then what each record shows with the first reason when
     the records disagree, and thin_note or single_note. The plain lines are those of the year and path the question
-    names, if any, after a note when the data don't have them. A question about the past: the past clause and the
-    total change, the records lines, and only then the plain lines. Two or more places or measurements: line 1 of each
-    (and its records lines), at most MAX_LEAD, each after "{Place}, {measurement}: ", then different_years. "" when no
-    result has plain lines."""
+    names, if any, after a note when the data don't have them. A question about the past, or about both: the past
+    clause and the total change, the records lines, and only then the plain lines. Two or more places or measurements:
+    line 1 of each (and its records lines), at most MAX_LEAD, each after "{Place}, {measurement}: ". Last and once: what
+    a year after 2100 comes from, and different_years. "" when no result has plain lines."""
     groups = _shown(calls)
     names = {v["id"]: v["name"].split(" (")[0] for v in tools.list_variables()}
     out, noted, many = [], set(), len(groups) > 1
@@ -266,16 +256,14 @@ def lead(calls: list[dict]) -> str:
         why = next((_s(x.get("text")) for x in d.get("reasons") or [] if isinstance(x, dict) and _s(x.get("text"))), "")
         said = [" ".join(filter(None, (_s(d.get("say")), why)))] if d.get("any") else []
         said = [x for x in (*said, _s(r.get("thin_note")), _s(r.get("single_note"))) if x]
-        first, lines = [past and _end(past), "" if apart else a.get("past")], _lines(r)
-        if "past" in a and not many:
-            out += [" ".join(filter(None, first)), *said, *lines]
-            continue
-        n = a.get("first", 1) if many else 1
-        if a.get("note") not in noted:  # once, however many places it is about
-            first.append(a.get("note"))
-            noted.add(a.get("note"))
-        out += [head + " ".join(filter(None, first + lines[:n])), *([] if many else lines[n:]), *said]
-    return "\n".join(filter(None, [*out, different_years(calls)]))
+        before = head + " ".join(filter(None, (past and _end(past), "" if apart else a.get("past"))))
+        note = "" if a.get("note") in noted else a.get("note")  # once, however many places it is about
+        noted.add(a.get("note"))
+        lines, n = _lines(r), a.get("first", 1) if many else 1
+        future, rest = " ".join(filter(None, (note, *lines[:n]))), [] if many else lines[n:]
+        out += [before, *said, future, *rest] if "past" in a and not many else [f"{before} {future}".strip(), *rest, *said]
+    after = dict.fromkeys(_asked(rs[0]).get("after") for rs in groups)
+    return "\n".join(filter(None, [*out, *after, different_years(calls)]))
 
 
 def strip(text: str) -> str:

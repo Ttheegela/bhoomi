@@ -45,8 +45,6 @@ NUMBER_ASK = ("Your first answer to this question stated a number, but no data l
               "Give the same answer again with no number at all.")
 INVENTED_ASK = ("Your first answer stated numbers that are in no tool result: {numbers}. Use only the tool's numbers, "
                 "each with the tool's own sign.")
-DENIED_ASK = ("Your first answer said that we have no projection for what was asked. We do: the opening, which code "
-              "writes, gives it (the result's plain lines). Give the same answer again without that claim.")
 FIGURES_ASK = ("Your first answer stated figures: {numbers}. This is a simple-words answer: write no number, range or "
                "year at all; the plain lines code puts first already carry them.")
 # A request for simple words (design 16 §4); voice forwards every question with "Explain in simple words."
@@ -57,12 +55,14 @@ SOURCES_Q = re.compile(r"\bsources?\b|\blicen[cs]|\bwhere do(?:es)? (?:the|this|
 SIMPLE = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in prompts.SIMPLE_PHRASES) + r")\b", re.I)
 SIMPLE_LOOKUP = ("\n\nThis asks for simple words: call detect_trend again for the place this question is about (the "
                  "earlier answer's unless it names another) and its measurement, so every number comes from this turn.")
+FUTURE_LOOKUP = ("\n\nThis asks about a future year or an emissions path: call detect_trend for its place and measurement. "
+                 "The result carries the experts' projection for that year and path.")
 # A question about what a word means ("What does 95% range mean?", "What is a tide gauge?") needs no lookup, even in
 # simple words. One that asks about the earlier answer or a place still looks up: "What does that/this/it mean?",
 # "... mean for me/my family/Mumbai?" (no "for" after "mean") and "What does the trend in Delhi mean?" (no
 # "in/at/near <word>" in what is asked about).
 WORD_MEANING = re.compile(r"\bwhat (?:does|do) (?!(?:that|this|it)\s+(?:all\s+|really\s+|actually\s+)?mean\b)"
-                          r"(?:(?!\b(?:in|at|near)\s+\w)[^?.!]){1,60}? mean\b(?!\s+for\b)"
+                          r"(?:(?!\b(?:in|at|near)\s+\w)(?:[^?.!]|\.(?=\d))){1,60}? mean\b(?!\s+for\b)"  # "SSP5-8.5" has a dot
                           r"|\bwhat(?:'s| is| are) an?\b|\bwhat is meant by\b|\bmeaning of\b|\bdefine\b"
                           r"|\bdefinition\b", re.I)
 NO_NUMBERS = ("I can only give numbers that come from a data lookup, and I did not look anything up for that. "
@@ -312,6 +312,17 @@ def _cut(text: str, s: int, e: int, mask: list[bool]) -> None:
     else:
         e += tail
     mask[s:e] = [True] * (e - s)
+
+
+def without_denials(text: str, calls: list[dict]) -> str:
+    """The text without each sentence that says we have no projection for a year or path the opening gives
+    (projection_answer.denies, for every result: with one that has none, the sentence may be about that one). All else
+    the model wrote stays."""
+    rs, mask = [c["result"] for c in ok_calls(calls)], [False] * len(text)
+    for m in _UNIT.finditer(text):
+        if rs and all(projection_answer.denies(m.group(), r) for r in rs):
+            _cut(text, m.start(), m.end(), mask)
+    return "".join(ch for ch, gone in zip(text, mask) if not gone)
 
 
 def compose(text: str, calls: list[dict], agree: bool = True, links: bool = True) -> str:
@@ -927,7 +938,7 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
     no_tools = False  # the current attempt was started without tools
     sent_hidden: set[int] = set()  # calls whose result the model got without its numbers
     numbered = False  # an answer stated a number with no data result this turn: never returned
-    restarted = False  # the simple-words restart ran (once); it leaves the check retries as they are
+    restarted = False  # the restart that asks for a lookup ran (once); it leaves the check retries as they are
     try:
         for i in range(MAX_CALLS):
             if time.monotonic() - t0 >= BUDGET_S:
@@ -946,7 +957,6 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
                 # Cut off at the output cap: never show partial text. The token check covers providers without "stop".
                 cut = step.get("stop") == "length" or step["usage"]["completion_tokens"] >= MAX_TOKENS
                 text, limit, long, wrong, nums, invented = step["text"], word_limit(calls, simple), False, False, False, []
-                denied = False
                 if not cut:
                     if not (text or "").strip():
                         break  # empty text (e.g. reasoning spent the cap): falls through to kept or GAVE_UP
@@ -956,14 +966,16 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
                         checked = True  # nothing fetched yet: the failed-check restart, once, tools offered
                         provider.start(system, question, TOOLS, history=history)
                         continue
-                    if (simple and history and not calls and not checked and not restarted and i < MAX_CALLS - 1
+                    look = SIMPLE_LOOKUP if simple and history else FUTURE_LOOKUP if wants[0] or wants[1] else None
+                    if (look and not calls and not checked and not restarted and i < MAX_CALLS - 1
                             and not WORD_MEANING.search(question.replace("\u2019", "'"))):
-                        # Simple words about an earlier answer: look it up again, once (§4). The reply without a
-                        # lookup is dropped, never kept; if the restart brings nothing usable, code answers from
-                        # what it has. The figures, length and cut-off retries still apply after it.
+                        # Simple words about an earlier answer, or a future year or path: look it up, once (§4). The
+                        # reply without a lookup is dropped, never kept; if the restart brings nothing usable, code
+                        # answers from what it has. The figures, length and cut-off retries still apply after it.
                         restarted = True
-                        provider.start(system, question + SIMPLE_LOOKUP, TOOLS, history=history)
+                        provider.start(system, question + look, TOOLS, history=history)
                         continue
+                    text = without_denials(text, calls)
                     long = words(compose(text, calls, agree=not simple, links=False)) > limit
                     text = compose(text, calls, agree=not simple)  # before the checks: they hold for what users see
                     wrong = bool(wrong_periods(text, calls))
@@ -974,13 +986,12 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
                     invented = ([] if not ok_calls(calls)
                                 else [g + n for g, n in stated_numbers(without_sources(text, calls))] if simple
                                 else invented_numbers(without_periods(text), model_results(calls)))
-                    denied = guidance.denies(text, ok_calls(calls))
-                    if not (long or wrong or nums or invented or denied):
+                    if not (long or wrong or nums or invented):
                         answer = text
                         break
                     if nums:
                         numbered = True  # never kept: it ends as NO_NUMBERS unless a retry comes back clean
-                    elif not (invented or denied):  # a wrong number or claim is never kept, so best() can't return it
+                    elif not invented:  # a wrong number is never kept, so best() can't return it
                         kept.append(text)  # complete but failing a check: kept, so a check never ends in GAVE_UP
                 # No call left; or a complete answer already had its one check retry; or a cut-off one when a
                 # complete answer is in hand. A cut-off step is retried until the call limit or the budget ends it.
@@ -1000,7 +1011,7 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
                         [PERIOD_ASK.format(periods=periods_note(calls))] if wrong else []) + (
                         [NUMBER_ASK] if nums else []) + (
                         [(FIGURES_ASK if simple else INVENTED_ASK).format(numbers=", ".join(invented))]
-                        if invented else []) + ([DENIED_ASK] if denied else [])
+                        if invented else [])
                     again = "\n\n" + " ".join(asks) + (NO_TOOL if calls else UNSEEN + " Do not call a tool.")
                 # No tools: no refetch. No history either: the retry rewrites from this turn's results only, so an
                 # earlier answer's numbers and periods are not in front of it. The no-number retry keeps it: there
