@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import httpx
 
-from earthtrends.agent import guidance, projection_answer, prompts, resources, tools
+from earthtrends.agent import guidance, prompts, resources, tools
 from earthtrends.agent.providers import MAX_TOKENS, PROVIDERS, NotConfigured, parse_spec
 from earthtrends.agent.tracing import Trace
 from earthtrends.data import coops, era5, ghcn, grace, power, psmsl
@@ -55,8 +55,6 @@ SOURCES_Q = re.compile(r"\bsources?\b|\blicen[cs]|\bwhere do(?:es)? (?:the|this|
 SIMPLE = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in prompts.SIMPLE_PHRASES) + r")\b", re.I)
 SIMPLE_LOOKUP = ("\n\nThis asks for simple words: call detect_trend again for the place this question is about (the "
                  "earlier answer's unless it names another) and its measurement, so every number comes from this turn.")
-FUTURE_LOOKUP = ("\n\nThis asks about a future year or an emissions path: call detect_trend for its place and measurement. "
-                 "The result carries the experts' projection for that year and path.")
 # A question about what a word means ("What does 95% range mean?", "What is a tide gauge?") needs no lookup, even in
 # simple words. One that asks about the earlier answer or a place still looks up: "What does that/this/it mean?",
 # "... mean for me/my family/Mumbai?" (no "for" after "mean") and "What does the trend in Delhi mean?" (no
@@ -79,7 +77,7 @@ TOOLS = [
                      "cycle, then Mann-Kendall (autocorrelation-adjusted) and Sen's slope with a 95% range. "
                      "Returns verdict, headline_rate (the rate and its 95% range), p_value, period, source, caveats, "
                      "plain, guidance and projection (the experts' projection for this place, when there is one, for "
-                     "the future year and emissions path the question names). For air "
+                     "future_year and emissions, else for 2050 on the intermediate path). For air "
                      "temperature, the hottest day and rain it also compares the other records here (comparisons, "
                      "disagree, drift, thin_note, single_note)."),
      "parameters": {"type": "object", "required": ["variable", "lat", "lon"], "properties": {
@@ -89,14 +87,24 @@ TOOLS = [
          "start": {"type": "string", "description": "Optional first period, YYYY or YYYY-MM."},
          "end": {"type": "string", "description": "Optional last period, YYYY or YYYY-MM."},
          "source": {"type": "string", "description": "Optional source id; default is the variable's first source."},
+         "future_year": {"type": "integer", "description": (
+             "The future year the question asks about; leave it out if it asks about none. \"By 2100\" and \"the end of "
+             "the century\" are 2100; \"in 30 years\" is this year plus 30. Not a future year: \"the hottest summer in "
+             "50 years\", \"a school for 2200 students\".")},
+         "emissions": {"type": "string", "enum": ["low", "intermediate", "high", "very high"], "description": (
+             "The emissions path, only if the question names one. \"The worst case\" is very high, \"the best case\" is "
+             "low.")},
+         "about": {"type": "string", "enum": ["past", "future", "both"], "description": (
+             "past: how much it has changed so far (\"How much has the sea risen?\"). future: what is to come. both: "
+             "\"How much has it risen, and how high will it be in 2100?\" Leave it out for \"Is it rising?\".")},
      }}},
 ]
-TREND_ARGS = ("variable", "lat", "lon", "start", "end", "source")
+TREND_ARGS = ("variable", "lat", "lon", "start", "end", "source")  # the shared tool's; the last three are Ask's alone
 # A tool call written out as text, not a mention: a tool's name, then only quotes, colons, ">" or space, then "{" or
 # "(" (optionally both) and a quote, ")" or an argument name. "detect_trend\n{"variable": ...}", "detect_trend({...",
 # "detect_trend(variable=...)" match; "a tool called detect_trend" and "detect_trend (the trend check)" do not.
 TOOL_NAME = re.compile(r"\b(?:" + "|".join(re.escape(t["name"]) for t in TOOLS) + r")\b[\"'`>:\s]*[{(]\s*(?:[{(]\s*)?"
-                       r"(?:[\"')]|(?:" + "|".join(TREND_ARGS) + r")\b)")
+                       r"(?:[\"')]|(?:" + "|".join(TOOLS[1]["parameters"]["properties"]) + r")\b)")
 HISTORY_MSGS = 6  # earlier chat messages sent with a question: the same limits as web/ask.js
 HISTORY_CHARS = 4000
 
@@ -314,17 +322,6 @@ def _cut(text: str, s: int, e: int, mask: list[bool]) -> None:
     mask[s:e] = [True] * (e - s)
 
 
-def without_denials(text: str, calls: list[dict]) -> str:
-    """The text without each sentence that says we have no projection for a year or path the opening gives
-    (projection_answer.denies, for every result: with one that has none, the sentence may be about that one). All else
-    the model wrote stays."""
-    rs, mask = [c["result"] for c in ok_calls(calls)], [False] * len(text)
-    for m in _UNIT.finditer(text):
-        if rs and all(projection_answer.denies(m.group(), r) for r in rs):
-            _cut(text, m.start(), m.end(), mask)
-    return "".join(ch for ch, gone in zip(text, mask) if not gone)
-
-
 def compose(text: str, calls: list[dict], agree: bool = True, links: bool = True) -> str:
     """The final text. The agreeing sources' sentences go where the marker is (or, if it is missing or inside a
     sentence, in front of the first sentence or list line with a link, else at the end), each followed by
@@ -437,9 +434,9 @@ def hidden_calls(calls: list[dict]) -> set[int]:
 # The TrendResult fields the model reads (the prompt's), and so the only numbers the invented-number check accepts:
 # what results carried before Rework v2, plus headline_rate's strings (in place of the raw slope and its range, so a
 # rate reaches the visitor in the page's units and rounding), the baseline's and world's text, the compact expert
-# projection (guidance.projection_view), the plain lines (PR6; guidance.plain: those of the question's year and path,
-# the total change for a question about the past) and the records block as contract "Ask and MCP" lists
-# it (each row's label, where, years, verdict, note and rate text; disagree's line, say and reason texts; drift's
+# projection (guidance.projection_view), the plain lines (PR6; guidance.plain: those of the call's year and path, the
+# total change when it is about the past; never a call's arguments) and the records block as contract "Ask and MCP"
+# lists it (each row's label, where, years, verdict, note and rate text; disagree's line, say and reason texts; drift's
 # text; the notes). The rest (baseline normals, fit, explain, record, world numbers, the projection's arrays, the
 # source block's record details, the rows' sources and counts) is for the page.
 MODEL_FIELDS = ("variable", "units", "place", "period", "n", "deseasonalized", "method", "slope_per_decade", "ci_low",
@@ -930,15 +927,12 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
 
     trace = Trace(question, model_id)
     simple = bool(SIMPLE.search(question.replace("’", "'")))  # plain lines, sources, guidance without the fact
-    # the future year and emissions path the question names, or that it is about the past: code puts the matching
-    # lines on every result, whatever the model asked the tool for
-    wants = projection_answer.asked(question, history)
     calls, usage, costs, answer, checked = [], {"prompt_tokens": 0, "completion_tokens": 0}, [], None, False
     kept: list[str] = []  # complete answers that failed a check (too long, or a wrong period), in order
     no_tools = False  # the current attempt was started without tools
     sent_hidden: set[int] = set()  # calls whose result the model got without its numbers
     numbered = False  # an answer stated a number with no data result this turn: never returned
-    restarted = False  # the restart that asks for a lookup ran (once); it leaves the check retries as they are
+    restarted = False  # the simple-words restart ran (once); it leaves the check retries as they are
     try:
         for i in range(MAX_CALLS):
             if time.monotonic() - t0 >= BUDGET_S:
@@ -966,16 +960,14 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
                         checked = True  # nothing fetched yet: the failed-check restart, once, tools offered
                         provider.start(system, question, TOOLS, history=history)
                         continue
-                    look = SIMPLE_LOOKUP if simple and history else FUTURE_LOOKUP if wants[0] or wants[1] else None
-                    if (look and not calls and not checked and not restarted and i < MAX_CALLS - 1
+                    if (simple and history and not calls and not checked and not restarted and i < MAX_CALLS - 1
                             and not WORD_MEANING.search(question.replace("\u2019", "'"))):
-                        # Simple words about an earlier answer, or a future year or path: look it up, once (§4). The
-                        # reply without a lookup is dropped, never kept; if the restart brings nothing usable, code
-                        # answers from what it has. The figures, length and cut-off retries still apply after it.
+                        # Simple words about an earlier answer: look it up again, once (§4). The reply without a
+                        # lookup is dropped, never kept; if the restart brings nothing usable, code answers from
+                        # what it has. The figures, length and cut-off retries still apply after it.
                         restarted = True
-                        provider.start(system, question + look, TOOLS, history=history)
+                        provider.start(system, question + SIMPLE_LOOKUP, TOOLS, history=history)
                         continue
-                    text = without_denials(text, calls)
                     long = words(compose(text, calls, agree=not simple, links=False)) > limit
                     text = compose(text, calls, agree=not simple)  # before the checks: they hold for what users see
                     wrong = bool(wrong_periods(text, calls))
@@ -1036,7 +1028,7 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
                         try:
                             result, error = run_tool(c["name"], args)
                             if c["name"] == "detect_trend" and isinstance(result, dict):
-                                result = guidance.for_question(guidance.for_voice(result) if voice else result, *wants)
+                                result = guidance.for_ask(guidance.for_voice(result) if voice else result, args)
                         except Exception as e:  # one broken source must not sink the others' results
                             # Type only: the message or traceback can carry a provider URL with coordinates.
                             log.error("Tool %s failed (%s)", c["name"], type(e).__name__)

@@ -40,7 +40,8 @@ def test_model_view_has_the_compact_sea_level_projection():
     assert view["projection"] == {
         "available": True, "kind": "sea_level_ar6", "source": "IPCC AR6 sea level projections (Garner et al. 2021)",
         "url": "https://doi.org/10.5281/zenodo.6382554",  # named by code when the answer lacks it
-        "scenario": "intermediate emissions (SSP2-4.5)", "when": "2050", "baseline": "the 1995–2014 average",
+        "scenario": "intermediate emissions (SSP2-4.5)", "when": "2050", "written": guidance.WRITTEN,
+        "baseline": "the 1995–2014 average",
         "range_kind": AR6,  # no projected number: the plain lines carry them (no readout, no "more than today")
         # design 16 §4: check.text (and location.note, null here) reach Ask; this synthetic record is below the range
         "check": "Measured levels here are already below the experts' range for recent years."}
@@ -52,7 +53,8 @@ def test_model_view_has_the_compact_cmip6_projection():
     assert p == {
         "available": True, "kind": "cmip6_atlas", "source": "IPCC AR6 Interactive Atlas, CMIP6 projections",
         "url": "https://doi.org/10.24381/cds.5292a2b0",
-        "scenario": "intermediate emissions (SSP2-4.5)", "when": "2041–2060", "baseline": "the 1995–2014 average",
+        "scenario": "intermediate emissions (SSP2-4.5)", "when": "2041–2060", "written": guidance.WRITTEN,
+        "baseline": "the 1995–2014 average",
         "range_kind": SPREAD, "baseline_record": "NASA POWER (MERRA-2)"}  # no models_note: code writes it
     assert loop.model_view(CHENNAI)["projection"]["disagree"] == "Models disagree on wetter or drier."
     assert "more_than_today" not in loop.model_view(DELHI)["projection"]  # the tool gives none for the hottest day

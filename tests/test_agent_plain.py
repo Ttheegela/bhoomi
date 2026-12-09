@@ -68,12 +68,13 @@ def step(text=None, calls=()):
             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost_usd": 0.0}}
 
 
-def ask(fake, monkeypatch, question, results, *texts, history=None, voice=False):
-    """One step that looks every result up, then the model's replies in order; every reply must be read."""
+def ask(fake, monkeypatch, question, results, *texts, history=None, voice=False, **extra):
+    """One step that looks every result up (`extra`: Ask's own arguments, on every call), then the model's replies in
+    order; every reply must be read."""
     by = {(r["variable"], round(r["place"]["lat"], 2), round(r["place"]["lon"], 2)): r for r in results}
     monkeypatch.setattr(tools, "detect_trend", lambda variable, lat, lon, **kw:
                         by[(variable, round(float(lat), 2), round(float(lon), 2))])
-    fake.script = [step(calls=[{"id": str(i), "name": "detect_trend", "arguments": args(r), "arguments_error": None}
+    fake.script = [step(calls=[{"id": str(i), "name": "detect_trend", "arguments": args(r) | extra, "arguments_error": None}
                                for i, r in enumerate(results)])] + [step(t) for t in texts]
     out = loop.ask(question, model="fake:m", history=history, voice=voice)
     assert fake.script == []
@@ -118,7 +119,7 @@ PLANNER = "Has it been getting hotter in Delhi or Princeton? Will summers be wor
 def test_two_places_get_line_one_each(fake, monkeypatch):
     text = (f"The tool looks at all months of the year together, not only summer. Both use NASA POWER (MERRA-2) "
             f"and the IPCC's SSP2-4.5 path from CMIP6 and AR6, with ERA5 beside it. {POWER}")
-    a, out = ask(fake, monkeypatch, PLANNER, [DELHI, PRINCETON], text)
+    a, out = ask(fake, monkeypatch, PLANNER, [DELHI, PRINCETON], text, about="both")
     lines = lead_of(a)
     assert lines[0] == f"Delhi, hottest day of the month: {guidance.RECORDS_DISAGREE} {DELHI['plain'][0]}"
     # "Has it been getting hotter?" asks about the past too: the total first (Delhi's records disagree: none there)
