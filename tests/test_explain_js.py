@@ -1453,7 +1453,7 @@ def test_the_top_bar_is_tighter_from_900_to_1023_px():
     """At 1000 px Settings covered part of the "Water storage" tab (1024 px just fits, under 900 px the tabs get their own row)."""
     css = (ROOT / "web" / "style.css").read_text(encoding="utf-8")
     q = re.search(r"@media \(min-width: 900px\) and \(max-width: 1023px\) \{(.*)\}", css)
-    assert q and all(x in q[1] for x in (".top { gap: 12px; padding: 0 16px; }", ".brand { margin-right: 0; }", ".nav a { padding: 0 8px; }"))
+    assert q and all(x in q[1] for x in (".top { gap: 12px; padding: 0 16px; }", ".brand { margin-right: 0; }", ".nav { gap: 0; }", ".nav a { padding: 0 8px; }"))
 
 
 def test_after_2100_note_wraps_at_the_visible_width():
