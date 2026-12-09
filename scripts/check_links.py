@@ -13,9 +13,10 @@ design 17): each must answer 200. With --stamp, and only when every check passes
 {date}" line to today:  uv run python scripts/check_links.py --stamp
 A 403 from a host in BROWSER_ONLY passes, but its row says the page was not read, and --stamp then refuses and names those
 links. Open them in a browser, then run it with both flags:  --stamp --opened-in-browser
+A bot-check page (BOT_PAGE) answers 200 but is not the record: it fails, whatever the check.
 Exit status 1 if any check fails. Hosts it reaches: power.larc.nasa.gov, www.ncei.noaa.gov, tidesandcurrents.noaa.gov,
 api.tidesandcurrents.noaa.gov, psmsl.org, earth.gsfc.nasa.gov, assets.science.nasa.gov, doi.org and the DOI landing hosts
-(cds.climate.copernicus.eu, earthdata.nasa.gov, www.earthdata.nasa.gov, zenodo.org, digital.csic.es), and from the
+(cds.climate.copernicus.eu, earthdata.nasa.gov, www.earthdata.nasa.gov, zenodo.org), and from the
 sources pages open-meteo.com and creativecommons.org.
 """
 import html
@@ -27,7 +28,7 @@ from pathlib import Path
 import httpx
 
 from earthtrends import data
-from earthtrends.data import era5, world
+from earthtrends.data import cmip6, era5, world
 
 PLACES = {"New York (The Battery)": (40.70, -74.01), "Princeton NJ": (40.35, -74.66), "Delhi": (28.61, 77.21)}
 TYPES = (("air_temp_max", "power"), ("air_temp_max", "ghcn"), ("sea_level", "coops"), ("sea_level", "psmsl"), ("water_storage", "grace"))
@@ -40,6 +41,7 @@ GRACE_LISTED = "GSFC.glb_.200204_202609_RL06v2.0_OBP-ICE6GD.zip"
 # Hosts that answer 403 to scripts but open in a browser (NASA Earthdata, behind CloudFront). Only a 403, and only from
 # these hosts after redirects, is let through: a 404 or 5xx here, or a 403 anywhere else, still fails.
 BROWSER_ONLY = {"earthdata.nasa.gov", "www.earthdata.nasa.gov"}
+BOT_PAGE = "Making sure you're not a bot!"  # the title of the 200 digital.csic.es gave scripts and visitors, 2026-12-08
 rows, failed, unread = [], [], []  # unread: the URLs a BROWSER_ONLY host refused
 
 
@@ -65,6 +67,10 @@ def check(label: str, url: str, want: list[str], body_url: str | None = None) ->
         if r.status_code == 403 and r.url.host in BROWSER_ONLY:
             rows.append((label, url, 403, "not read: this host refuses scripts, open it in a browser"))
             unread.append(url)
+            return
+        if BOT_PAGE in html.unescape(r.text):
+            rows.append((label, url, r.status_code, "a bot check, not the record"))
+            failed.append(label)
             return
         body = r.text if body_url is None else httpx.get(body_url, headers=HEADERS, timeout=60).text
         named = [w for w in want if w.lower() in body.lower()]
@@ -102,6 +108,8 @@ def main() -> None:
     atlas = ["Gridded dataset underpinning the Copernicus Interactive Climate Atlas"]  # the ERA5 pack's dataset
     check("ERA5 pack dataset page", era5.PACK_PAGE, atlas)
     check("ERA5 pack dataset DOI", era5.PACK_DOI_URL, atlas)
+    m = cmip6.load()["manifest"]
+    check("CMIP6 projections", m["record_url"], [m["source"]["name"]])  # the Copernicus page's title
     check("GHCN-Daily DOI", "https://doi.org/10.7289/V5D21VHZ", ["GHCN", "Global Historical Climatology Network"])
     for name, want in (("land_temp", ["Global Land Average Temperature"]), ("gmsl", ["MERGED_TP_J1_OSTM_OST_GMSL_ASCII_V52"])):
         src = world.reference(name)["source"]

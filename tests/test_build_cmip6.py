@@ -188,6 +188,8 @@ def test_pack_writes_int16_arrays_and_a_manifest(monkeypatch, tmp_path):
         "Gridded monthly climate projection dataset underpinning the IPCC AR6 Interactive Atlas", "10.24381/cds.5292a2b0",
         "https://cds.climate.copernicus.eu/datasets/projections-climate-atlas", "2026-11-23", "CC-BY-4.0")
     assert (m["doi"], m["licence"], m["baseline_years"]) == ("10.20350/digitalCSIC/15492", "CC-BY-4.0", [1995, 2014])
+    shipped = json.loads((Path(b.__file__).parent.parent / "earthtrends" / "data" / "cmip6_atlas.json").read_text())
+    assert m["record_url"] == shipped["record_url"] == "https://doi.org/10.24381/cds.5292a2b0"  # a rebuild keeps the link
     assert "10.24381/cds.5292a2b0" in m["citations"][0] and "2026-11-23" in m["citations"][0]
     v = m["verification"]
     assert (v["values_compared"], v["values_differing"], v["files_byte_identical_to_csic"]) == (300, 0, 5)

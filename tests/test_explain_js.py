@@ -113,7 +113,7 @@ assert.strictEqual(card(PH.trend, false).world.href, '');
 assert.ok(pS[5].work[0].slice(-(pw.method.length + 1)) === pw.method + '.' || pS[5].work[0].slice(-pw.method.length) === pw.method, pS[5].work[0]);
 assert.strictEqual(pS.length, 10); // PR4a: step 8 "Other records" (the answer carries comparisons)
 assert.strictEqual(pS[0].link.href, P.trend.source.record_url);
-assert.deepStrictEqual(pS[6].link, { text: 'IPCC AR6 Atlas, CMIP6 projections ↗', href: 'https://digital.csic.es/handle/10261/332744' }); // PR3
+assert.deepStrictEqual(pS[6].link, { text: 'IPCC AR6 Atlas, CMIP6 projections ↗', href: 'https://doi.org/10.24381/cds.5292a2b0' }); // PR3
 // step 6 prints world.ratio as given, never one worked out from the rates
 var P9 = copy(P); P9.trend.world.ratio = 9.9;
 assert.ok(/ = 9\.9× · /.test(steps(P9.trend, P9.series, pc)[5].work[0]));
@@ -926,7 +926,7 @@ assert.ok(/ Boxed: the range across climate models for intermediate emissions, \
 var CCN = copy(CC); CCN.trend.now = null;
 assert.strictEqual(chartText(CCN.trend, CCN.series, ccc).summary.indexOf('Rain at Chennai, yearly totals 1981 to 2025, and climate-model projections for '), 0);
 assert.strictEqual(cpT.sub, "Each dot is one year's average, compared with the 1995–2014 average.");
-assert.deepStrictEqual(cpT.fu, { link: { text: 'IPCC AR6 Atlas, CMIP6 ↗', href: 'https://digital.csic.es/handle/10261/332744' }, tail: ' for the 1° grid cell around it.' });
+assert.deepStrictEqual(cpT.fu, { link: { text: 'IPCC AR6 Atlas, CMIP6 ↗', href: 'https://doi.org/10.24381/cds.5292a2b0' }, tail: ' for the 1° grid cell around it.' });
 assert.ok(cpT.legend.monthly === "Each year's average" && cpT.ytitle === '°C compared with the 1995–2014 average' && ccT.ytitle === "Each year's rain, % above or below the 1995–2014 average");
 assert.strictEqual(cpT.hint, 'Hover, tap or use the arrow keys to read a year, then each 20-year period after the record ends.');
 assert.deepStrictEqual(cpT.cols, ['Month', 'Air temperature (°C)', 'Compared with the 1995–2014 average (°C)', 'Note']); // the table keeps every month
@@ -991,7 +991,7 @@ assert.strictEqual(cmLabelY(ptop, [], 10, 0), ptop - 10); // nothing in the way:
 assert.strictEqual(cmLabelY(100, [140, 95, 300], 10, 0), 100 - 10); // medians inside or below the box never move it
 var two = cmLabelY(100, [88, 70], 8, 16); // two lines ("Models disagree" and the value 16 px over it): both clear
 assert.ok(under(two, [88, 70], 16).length === 0, two);
-assert.deepStrictEqual(cp7.link, { text: 'IPCC AR6 Atlas, CMIP6 projections ↗', href: 'https://digital.csic.es/handle/10261/332744' });
+assert.deepStrictEqual(cp7.link, { text: 'IPCC AR6 Atlas, CMIP6 projections ↗', href: 'https://doi.org/10.24381/cds.5292a2b0' });
 assert.strictEqual(cc7.words[1], "We change this place's own 1995–2014 average by the share the models give (the delta method), so raw model values never sit next to the records.");
 assert.deepStrictEqual(cc7.work, ["This place's 1995–2014 average from NASA POWER: 3.7" + NB + 'mm a day, about 1,363' + NB + 'mm a year (step 3). On the chart that is 0.',
   "Models' change, 2041–2060, SSP2-4.5: +11% (range −3 to +24%).", 'So the 2041–2060 average sits at +11% on the chart, where 0 is that average.',
@@ -1026,7 +1026,7 @@ var cc1 = csvFuture(CP.trend, pc2(CP, 'Princeton, NJ', true)), cl1 = cc1.text.sp
 assert.strictEqual(cc1.name, 'bhoomi-air-temperature-princeton-nj-cmip6.csv');
 assert.deepStrictEqual(cl1.slice(0, 8), ['# Bhoomi: Air temperature projections for Princeton, NJ', '# Source: IPCC AR6 Interactive Atlas, CMIP6 projections',
   '# Dataset: doi:10.20350/digitalCSIC/15492; version: v2.0-final; licence: CC BY 4.0', '# Retrieved from: ' + ps9.retrieved_from.name + ', doi:10.24381/cds.5292a2b0',
-  '# Record: https://digital.csic.es/handle/10261/332744', '# Grid cell: land cell lat 40.5, lon -74.5, 21 km from the place, 100% land',
+  '# Record: https://doi.org/10.24381/cds.5292a2b0', '# Grid cell: land cell lat 40.5, lon -74.5, 21 km from the place, 100% land',
   "# Baseline: the 1995–2014 average; each model's 20-year mean minus its own 1995–2014 mean, added to this place's observed 1995–2014 average",
   '# Ranges: p10-p90 is the range across climate models (10th-90th percentile)']);
 assert.strictEqual(cl1.filter(function (l) { return /^# Cite: /.test(l); }).length, ps9.citation.length);

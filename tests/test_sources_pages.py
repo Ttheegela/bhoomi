@@ -147,7 +147,10 @@ def test_projection_cards_print_their_manifests(cid, mod, name, version):
     text, hrefs = card(cid)
     version = version or m["version"]
     shown = version if cid == "atlas" else f"version {version}"
-    assert f"Named in answers: {name} · ID: doi:{m['doi']} · {shown}" in text and f"https://doi.org/{m['doi']}" in hrefs
+    assert f"Named in answers: {name} · ID: doi:{m['doi']} · {shown}" in text
+    # the link a visitor opens: the Atlas's is its Copernicus page, the one answers give (its DOI's own page shows a bot check)
+    assert (m["record_url"] if cid == "atlas" else f"https://doi.org/{m['doi']}") in hrefs
+    assert cid != "atlas" or f"https://doi.org/{m['doi']}" not in hrefs
     licence = m["licence"].replace("-", " ")  # "CC-BY-4.0", as the page writes it
     assert f"Licence {licence}, the licence of" in text and m["licence_url"] in hrefs
     assert f"version {version}, {licence}." in text  # the credit line
@@ -232,6 +235,15 @@ def test_link_check_lets_through_only_a_403_from_browser_only_hosts(monkeypatch,
     assert fails or "not read" in check_links.rows[0][3]
 
 
+def test_link_check_fails_a_bot_page_that_answers_200(monkeypatch):
+    for name in ("rows", "failed", "unread"):
+        monkeypatch.setattr(check_links, name, [])
+    bot = "<title>Making sure you&#39;re not a bot!</title>"  # as digital.csic.es serves it
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, text=bot, request=httpx.Request("GET", url)))
+    check_links.check("sources pages", "https://example.test/", [])  # a check of the status only
+    assert check_links.failed == ["sources pages"] and "bot check" in check_links.rows[0][3]
+
+
 @pytest.mark.parametrize("refused, flags, stamped", [
     (True, [], False), (True, ["--opened-in-browser"], True), (False, [], True)])
 def test_stamp_refuses_while_a_link_is_unread(tmp_path, monkeypatch, refused, flags, stamped):
@@ -239,7 +251,8 @@ def test_stamp_refuses_while_a_link_is_unread(tmp_path, monkeypatch, refused, fl
     page = tmp_path / "index.html"
     page.write_text('<a href="https://doi.org/10.5067/GMSLM-TJ152">x</a> Links checked on 1 January 2000.', encoding="utf-8")
     titles = ("ERA5 hourly data on single levels, Gridded dataset underpinning the Copernicus Interactive Climate Atlas, GHCN, "
-              "Global Land Average Temperature, MERGED_TP_J1_OSTM_OST_GMSL_ASCII_V52")
+              "Global Land Average Temperature, MERGED_TP_J1_OSTM_OST_GMSL_ASCII_V52, "
+              "Gridded monthly climate projection dataset underpinning the IPCC AR6 Interactive Atlas")
 
     def get(url, **kw):
         earthdata = "earthdata.nasa.gov" in url or "GMSLM" in url  # the page itself, or the DOI that redirects to it
