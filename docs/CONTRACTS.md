@@ -298,7 +298,7 @@ Tarun's decision: "Remove both, state facts". Bhoomi is not a house-buying or in
 - `world` keeps `ratio`, `ratio_low` and `ratio_high` as facts. Step 6 shows them without any threshold.
 - **Page:**
   - The "Our recommendation" box goes; the card shows `fact`, then a "Where to look next" line built from `look_next`, then `disclaimer`.
-  - Risk chips go from the sidebar and the compare table. The table's last column becomes "Compared with the world", showing the ratio and its range, or "—".
+  - Risk chips go from the sidebar and the compare table. The table's last column becomes "Compared with the world", showing the ratio and its range, "Not clearly different" with the range where the fact says so, or "—".
 - **Agent, MCP and voice:**
   - Tool outputs carry `fact`, `look_next` and `disclaimer` instead of the removed keys.
   - Prompts never state a risk level or advice.
