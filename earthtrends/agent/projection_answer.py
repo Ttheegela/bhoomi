@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from earthtrends.agent import tools
 from earthtrends.stats.guidance import DISCLAIMER_PROJECTION, sig2
-from earthtrends.stats.plain import BASE, NB, range_text, scenario_lines, spoken
+from earthtrends.stats.plain import BASE, NB, THING, range_text, scenario_lines, spoken
 from earthtrends.stats.projection import more_than_today  # the readouts' own "more than today": sea level only
 from earthtrends.stats.trend import PROJECTION
 
@@ -133,7 +133,7 @@ def from_result(r: dict, scenario: str | None, year: int) -> dict:
                       "agree": None if row["agree"] is None else row["agree"][i],
                       "disagree": None if row["disagree"] is None else row["disagree"][i]}
             if spread["disagree"]:  # rain: the middle value's sign is not agreed on, so its text gives no amount
-                typical["text"] = f"{MODELS_DISAGREE}: 8 in 10 of them put it {spread['text']}"
+                typical["text"] = f"{MODELS_DISAGREE}: 8 in 10 of them put {THING[variable]} {spread['text'].replace(' rain', '')}"
             high ={"value": at["p90"], "units": p["units"],
                     "text": f"The {'wetter' if variable == 'precip' else 'high'} end of the climate models' range for "
                             f"around {year} on this path is {_about(variable, at['p90'], k)}; 9 in 10 models are at or "

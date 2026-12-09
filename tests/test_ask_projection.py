@@ -404,8 +404,10 @@ def test_rain_the_models_disagree_on_gets_no_middle_amount_in_words(ask, monkeyp
     monkeypatch.setattr(tools, "detect_trend", lambda *a, **k: r)
     g = projection_answer.get_projection(**args(r))
     assert g["typical"]["value"] == row["p50"][1]  # the number stays, its text says what is known
-    assert g["typical"]["text"] == f"climate models disagree on wetter or drier here: 8 in 10 of them put it {g['model_range']['text']}"
-    assert projection_answer.MODELS_DISAGREE in g["plain"][0]
+    put = g["plain"][0].split("8 in 10 of them ")[1].split(", on ")[0]  # the plain line's own words
+    assert put.startswith("put a year's rain between ") and projection_answer.MODELS_DISAGREE in g["plain"][0]
+    assert g["typical"]["text"] == (f"climate models disagree on wetter or drier here: 8 in 10 of them {put} than the 1995 "
+                                    "to 2014 average")
     row["disagree"][1] = False  # agreed: the amount
     assert projection_answer.get_projection(**args(r))["typical"]["text"].startswith("about ")
     row["disagree"][1] = True
