@@ -1096,10 +1096,15 @@ var two = cmLabelY(100, [88, 70], 8, 16); // two lines (the range and "Models di
 assert.ok(under(two, [88, 70], 16).length === 0, two);
 assert.deepStrictEqual(cp7.link, { text: 'IPCC AR6 Atlas, CMIP6 projections ↗', href: 'https://doi.org/10.24381/cds.5292a2b0' });
 assert.strictEqual(cc7.words[1], "We change this place's own 1995–2014 average by the share the models give (the delta method), so raw model values never sit next to the records.");
-assert.deepStrictEqual(cc7.work, ["This place's 1995–2014 average from NASA POWER: 3.7" + NB + 'mm a day, about 1,363' + NB + 'mm a year (step 3). On the chart that is 0.',
-  "Models' change, 2041–2060, SSP2-4.5: +11% (range −3 to +24%).", 'So the 2041–2060 average sits at +11% on the chart, where 0 is that average.',
+// rain whose models disagree: that first, the range and how many agree, then where the box comes from; never the middle value (QA)
+assert.deepStrictEqual(cc7.work, ['Models disagree on wetter or drier for 2041–2060, SSP2-4.5: range −3 to +24%, and 75% agree on the direction.',
+  "This place's 1995–2014 average from NASA POWER: 3.7" + NB + 'mm a day, about 1,363' + NB + 'mm a year (step 3). On the chart that is 0.',
+  "So the 2041–2060 box on the chart is that average changed by the models' range: −3 to +24%.",
   'Models agreeing on wetter or drier: 66% for 2021–2040, 75% for 2041–2060, 91% for 2081–2100. Under 80%, we say they disagree.',
   "No “more than today” for rain: one year's rain swings more than this change."]);
+// rain whose models agree (CA): the middle value, as for temperature
+assert.deepStrictEqual(steps(CA.trend, CA.series, pc2(CA, 'Chennai'))[6].work.slice(0, 3), [cc7.work[1], "Models' change, 2041–2060, SSP2-4.5: +11% (range −3 to +24%).",
+  'So the 2041–2060 average sits at +11% on the chart, where 0 is that average.']);
 // rain's step 4 keeps PR1's "Now" line (its step 7 has none); temperature points to step 7
 assert.ok(/, not a point on the line\.$/.test(steps(CC.trend, CC.series, ccc)[3].work.slice(-1)[0]));
 // the record the delta method starts from: baseline_record, in the page's short words; never one fixed dataset (PR4: ERA5)

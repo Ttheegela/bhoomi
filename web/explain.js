@@ -1074,9 +1074,13 @@
     var p = fx.p, S = fx.S, loc = fx.loc, p50 = S.p50[1], br = p.baseline_record || {}, src = t.source || {};
     // the record the delta method starts from, in the page's short words (PR4 makes ERA5 the default: never one fixed name)
     var from = PLAIN[br.id] ? (STATION[br.id] ? 'the ' : '') + PLAIN[br.id] : str(br.name) || str(src.name);
-    var work = ["This place's 1995–2014 average from " + from + ': ' + base + ((t.baseline || {}).method === 'fitted' ? ' (estimated from the fitted trend)' : '') + ' (step 3). On the chart that is 0.',
-      "Models' change, 2041–2060, " + fx.code + ': ' + fx.v(p50) + ' (range ' + fx.rng(S.p10[1], S.p90[1]) + ').',
-      'So the 2041–2060 average sits at ' + fx.v(p50) + ' on the chart, where 0 is that average.'];
+    var avg = "This place's 1995–2014 average from " + from + ': ' + base + ((t.baseline || {}).method === 'fitted' ? ' (estimated from the fitted trend)' : '') + ' (step 3). On the chart that is 0.';
+    var r50 = fx.rng(S.p10[1], S.p90[1]);
+    // rain whose models disagree: that first, then where the box comes from, never the middle value (QA: "+11%" read as the answer)
+    var work = fx.dis(1) ? [DIS + ' for 2041–2060, ' + fx.code + ': range ' + r50 + ', and ' + pct(S.agree[1]) + ' agree on the direction.', avg,
+      "So the 2041–2060 box on the chart is that average changed by the models' range: " + r50 + '.']
+      : [avg, "Models' change, 2041–2060, " + fx.code + ': ' + fx.v(p50) + ' (range ' + r50 + ').',
+        'So the 2041–2060 average sits at ' + fx.v(p50) + ' on the chart, where 0 is that average.'];
     if (fx.rain) work.push('Models agreeing on wetter or drier: ' + p.windows.map(function (w, i) { return (isNum((S.agree || [])[i]) ? pct(S.agree[i]) : 'no value') + ' for ' + wtxt(w); }).join(', ')
       + '. Under 80%, we say they disagree.', "No “more than today” for rain: one year's rain swings more than this change.");
     else if (fx.now && t.variable === 'air_temp_max') work.push("No “more than today” for the hottest day of the month: one year's hottest days swing more than this change.");
