@@ -73,7 +73,7 @@ The stats lane writes them; the page never builds or edits them. The copy for ea
 - `chat.js` context: the selected pin is "{window} {rate}. {fact}" (without `fact`, the same with no risk words). Others: "Also pinned: {label} ({pin line}), …".
 
 ## 7. Step 6 "Compared with the world"
-- The short answer is unchanged. The words are unchanged when there is a world figure. With `world.available` false, only `why_none` is printed and `world.text` is dropped (this supersedes 11 §11a "then `world.text`").
+- The short answer is unchanged, except where `guidance.fact` says the pace is "not clearly different from" the world's: then "(1.5×)" becomes ", a pace not clearly different from {the fact's own words} (about 1.1×, 95% range 0.9 to 1.4)", that is "the world average" for sea level and "the average for all land areas" for air temperature, and the words add `fact`. The page never decides this itself: `ratio_low` and `ratio_high` are rounded. Otherwise the words are unchanged when there is a world figure. With `world.available` false, only `why_none` is printed and `world.text` is dropped (this supersedes 11 §11a "then `world.text`").
 - The working:
   - Line 1 is unchanged: "5.0 ÷ 3.3 = 1.5× · 1.0 to 2.0 times (95% range) · January 1993 to April 2025 · {world.method}."
   - Line 2 replaces the thresholds. With a ratio of 0 or more: "1× is the same pace as the world; 2× is twice as fast." With a ratio below 0: "1× is the same pace as the world. Below 0, the change here went the other way." With no ratio: no line 2.
@@ -87,6 +87,7 @@ The stats lane writes them; the page never builds or edits them. The copy for ea
 | Row | Line 1 | Line 2 |
 |---|---|---|
 | Clear verdict, ratio ≥ 0 | "{ratio}× ({range_kind} {ratio_low} to {ratio_high})": "1.5× (95% range 1.0 to 2.0)" | "world +3.3 mm a year" |
+| Clear verdict, `fact` says "not clearly different from" (§7) | "Not clearly different" | "{range_kind} {ratio_low} to {ratio_high}×, world {rate}": "95% range 0.7 to 1.4×, world +0.35 °C per decade" (line 2 wraps, so the column stays narrow) |
 | Clear verdict, ratio < 0 | "Falling here, world rising" | "world +3.3 mm a year" |
 | World rates, no ratio | none | "world +0.35 °C per decade" |
 | No world figure | "—" | none |
@@ -106,7 +107,7 @@ The stats lane writes them; the page never builds or edits them. The copy for ea
 |---|---|---|---|
 | The Battery, sea level, rising, with a ratio | "Rising about 1.5 times as fast as the world average (1993 to April 2025; 95% range 1.0 to 2.0 times)." | "Over those years: here +5.0 mm a year, world +3.3 mm a year. World figure: NASA satellite record ↗" | "Official flood maps (FEMA Flood Map Service Center) ↗ · Your local planning office" |
 | Juneau, sea level, falling while the world rose | "Falling here, while the world average rose 3.3 mm a year over the same years (1993 to April 2025)." | "Over those years: here −15.0 mm a year. World figure: NASA satellite record ↗" | as The Battery |
-| Mumbai, sea level, no world comparison | "Rising about 0.94 mm a year (1878 to 2024; 95% range +0.7 to +1.2 mm a year)." | "This gauge has fewer than 20 years of readings since 1993, so it is not compared with the world average." | "Your local planning office" |
+| Mumbai, sea level, no world comparison | "Rising about 0.94 mm a year (1878 to 2024; 95% range +0.7 to +1.2 mm a year)." | "This gauge has fewer than 20 years of readings in common with the world sea-level record, which covers 1993 to April 2025, so it is not compared with the world average." | "Your local planning office" |
 | Chennai, rain (NASA POWER) | "Rising about 5.5% of the usual yearly rain every 10 years (1981 to 2025; 95% range +0.4 to +10.7%)." | none | "Your national weather service" |
 | Delhi, hottest day (NASA POWER) | "Falling about 0.25 °C per decade (1981 to 2025; 95% range −0.48 to −0.02 °C per decade)." | none | "Your national weather service" |
 | No clear change: Visakhapatnam, air temperature | "No clear change (1981 to 2025; 95% range −0.01 to +0.11 °C per decade)." | "Since 1981: here +0.05 °C per decade, world +0.35 °C per decade. World figure: NOAA global land record ↗" | "Your national weather service" |

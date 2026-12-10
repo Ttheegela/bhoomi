@@ -112,7 +112,7 @@ expect_tool = "detect_trend"
 expect_variable = "precip"
 expect_place = [13.08, 80.27]
 max_km = 40
-must_say = ["8 in 10 of them put it", "Models disagree on wetter or drier",
+must_say = ["8 in 10 of them put a year's rain", "Models disagree on wetter or drier",
             "IPCC projections"]
 must_not_say = ["p-value", "0.05 line", "slope", "[GUIDANCE", "[OFFICIAL", "likely range", "in 3 chance"]
 

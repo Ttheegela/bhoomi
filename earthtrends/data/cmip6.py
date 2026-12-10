@@ -90,7 +90,7 @@ def at(variable: str, lat: float, lon: float) -> dict | None:
         "windows": d["windows"].tolist(),
         "units": "%" if v == "pr" else "degC",
         "source": {"name": m["dataset"], "dataset_id": f"doi:{m['doi']}", "version": m["version"],
-                   "record_url": m["record_url"],
+                   "record_url": m["record_url"],  # its Copernicus page, where our copy came from
                    "retrieved_from": {"name": cds["name"], "dataset_id": f"doi:{cds['doi']}", "url": cds["url"]},
                    "licence": m["licence"], "citation": list(m["citations"]), "acknowledgement": m["acknowledgement"],
                    "attribution": COPERNICUS},

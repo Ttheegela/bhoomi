@@ -29,6 +29,7 @@ LIMIT = {
                      "in future.",
 }
 LIMIT_OTHER = "This is what has already been measured. It cannot tell you what will happen next."
+SEPARATE = "; the experts' projection is given separately."  # the limit's ending when the result has a projection
 
 UNITS = {"sea_level": "mm", "air_temp": "degC", "air_temp_max": "degC", "precip": "mm/day", "water_storage": "cm"}
 WORDS = {  # variable -> (rising word, falling word)
@@ -73,9 +74,12 @@ def meaning_for(result: dict) -> dict:
     p = result.get("p_value")
     very = isinstance(p, (int, float)) and not isinstance(p, bool) and p < 0.001
     confidence = "Not clear" if col == 2 else "Very clear" if very else "Clear"
+    limit = LIMIT.get(var, LIMIT_OTHER)
+    if isinstance(result.get("projection"), dict) and result["projection"].get("available") is True:
+        limit = limit.replace("It cannot", "The past trend alone cannot").removesuffix(".") + SEPARATE
     return {
         "headline": HEADLINE.get(var, HEADLINE_OTHER)[col],
         "confidence": confidence,
         "comparison": _comparison(result),
-        "limit": LIMIT.get(var, LIMIT_OTHER),
+        "limit": limit,
     }

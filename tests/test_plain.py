@@ -90,12 +90,20 @@ def test_delhi_hottest_day():
 
 
 def test_chennai_rain_models_disagree():
-    assert plain_lines(trend("chennai_rain")) == [nb(s) for s in (
-        "Around 2050, climate models put a year's rain here about 11% more than in 1995 to 2014, on the intermediate "
-        "emissions path.",
-        "The models disagree on wetter or drier: 8 in 10 of them put it between 3% less and 24% more rain.",
-        "For every 100 mm of rain a usual year brought here in 1995 to 2014, a year around 2050 would bring about "
-        "111 mm.")]
+    """The disagreement and the range lead; no middle value and no "For every 100 mm", which would read as a direction."""
+    assert plain_lines(trend("chennai_rain")) == [
+        "Around 2050, climate models disagree on wetter or drier here: compared with 1995 to 2014, 8 in 10 of them put a "
+        "year's rain between 3% less and 24% more, on the intermediate emissions path.", AGREE]
+
+
+def test_the_battery_very_high_emissions_2100_is_in_whole_cm():
+    t = trend("battery_sea_level")
+    r = row(t, "ssp585_medium")
+    assert r["p50"][SEA_YEARS.index(2100)] == 1036
+    lines = scenario_lines("sea_level", t["projection"], r, 2100)
+    assert f"about 104{NB}cm higher" in lines[0]
+    lo, hi = (round(r[k][SEA_YEARS.index(2100)] / 10) for k in ("p17", "p83"))  # the range to whole cm too
+    assert f"between {lo} and {hi}{NB}cm higher" in lines[1] and hi > 100 and hi % 10
 
 
 def test_water_storage_has_no_projection():
@@ -202,10 +210,15 @@ def test_rain_less():
     assert lines[2].endswith(f"would bring about 95{NB}mm.")
 
 
-def test_rain_disagree_with_an_end_at_zero():
-    p, r = cm6(4.0, 0.0, 8.0, disagree=True)
-    assert scenario_lines("precip", p, r)[1] == (
-        "The models disagree on wetter or drier: 8 in 10 of them put it between no change and 8.0% more rain.")
+@pytest.mark.parametrize("p10,p90,rng", [
+    (0.0, 8.0, "between no change and 8.0% more"), (-8.0, 0.0, "between 8.0% less and no change"),
+    (2.0, 16.0, "between 2% and 16% more"), (-12.0, -1.0, "between 1% and 12% less"),
+])
+def test_rain_disagree_names_a_years_rain_once(p10, p90, rng):
+    p, r = cm6(4.0, p10, p90, disagree=True)
+    assert scenario_lines("precip", p, r) == [
+        "Around 2050, climate models disagree on wetter or drier here: compared with 1995 to 2014, 8 in 10 of them put a "
+        f"year's rain {rng}, on {PATH}.", AGREE]
 
 
 def test_cmip6_value_of_zero_drops_line_3():
@@ -229,7 +242,9 @@ def test_cmip6_windows_change_only_the_year_words():
     for y in (2030, 2090):  # the same words with the year swapped, numbers aside
         assert re.sub(r"\d+(\.\d+)?", "N", " ".join(lines[y])) == re.sub(r"\d+(\.\d+)?", "N", " ".join(lines[2050]))
     t = trend("chennai_rain")
-    assert "a year around 2030 would bring" in scenario_lines("precip", t["projection"], row(t, "ssp245"), 2030)[2]
+    rain = {y: scenario_lines("precip", t["projection"], row(t, "ssp245"), y) for y in (2030, 2090)}
+    assert rain[2030][0].startswith("Around 2030, climate models disagree on ") and len(rain[2030]) == 2
+    assert "a year around 2090 would bring" in rain[2090][2]  # 91% of the models agree there: the three lines
     with pytest.raises(ValueError):
         scenario_lines("precip", t["projection"], row(t, "ssp245"), 2040)
 

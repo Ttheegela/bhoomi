@@ -126,7 +126,7 @@ def test_princeton(mcp_client, monkeypatch):
         "to 2014 average; 9 in 10 models are at or below it.")}
     assert g["today_level"] == {"value": 0.239, "units": "degC", "text": "+0.24 °C",
                                 "label": "the 12 months to December 2025", "compared_with": "the 1995–2014 average",
-                                "vs_typical": "about 1.7 °C more than today", "approximate": True}
+                                "vs_typical": None, "approximate": True}  # sea level only (owner, 2026-12-08)
     d = g["details"]
     assert d["baseline"]["record"] == {"id": "power", "name": "NASA POWER (MERRA-2)"}
     assert d["quantiles"] == {"p10": 1.2, "p50": 1.89, "p90": 2.31}
@@ -178,7 +178,8 @@ def test_other_scenarios_and_years(monkeypatch):
 
 def test_rain_model_range_and_the_wetter_end(monkeypatch):
     g = answer(monkeypatch, CHENNAI)
-    assert g["plain"][1] == "The models disagree on wetter or drier: 8 in 10 of them put it between 3% less and 24% more rain."
+    assert g["plain"][0] == ("Around 2050, climate models disagree on wetter or drier here: compared with 1995 to 2014, 8 in "
+                             "10 of them put a year's rain between 3% less and 24% more, on the intermediate emissions path.")
     assert g["model_range"]["text"] == "between 3% less and 24% more rain than the 1995 to 2014 average"
     assert g["model_range"]["disagree"] is True and isinstance(g["model_range"]["agree"], float)
     assert g["high_end"]["text"].startswith("The wetter end of the climate models' range for around 2050 on this path "
@@ -191,7 +192,7 @@ def test_rain_model_range_and_the_wetter_end(monkeypatch):
                                                       "high, or one of: ssp126_medium, "),
     ({"variable": "sea_level", "scenario": "ssp370_low"}, "Unknown scenario 'ssp370_low'"),
     ({"variable": "air_temp", "scenario": "ssp245_medium"}, "Unknown scenario 'ssp245_medium'"),
-    ({"variable": "sea_level", "year": 2055}, "Sea-level projections are given for 2020 to 2150, every 10 years."),
+    ({"variable": "sea_level", "year": 2055}, "Sea-level projections are given for 2020 to 2150, every ten years."),
     ({"variable": "air_temp", "year": 2100}, "Climate-model projections are given for 2030, 2050 and 2090"),
     ({"variable": "nope"}, "Unknown variable 'nope'"),
     ({"variable": "air_temp", "lat": 91}, "Latitude must be between -90 and 90"),

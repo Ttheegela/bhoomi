@@ -26,8 +26,12 @@ LATE = "The data source did not answer in time."
 log = logging.getLogger(__name__)
 GAVE_UP = ("Sorry, I could not finish working this out, so I have no answer to give you. "
            "Please try asking again, maybe in a simpler way.")
-RETRY = ("\n\nYour answer did not fit. Answer now, in at most {target} words, following every rule, from these "
-         "tool results; do not call a tool:\n")
+# Every retry says it: told only that its first answer was wrong, the model apologised to the visitor for "an earlier
+# figure" nobody had seen, or cut a number out and left a broken sentence.
+UNSEEN = (" The visitor has not seen that answer: write this one as the first and only one, in whole sentences, with no "
+          "apology and no word about an earlier answer, figure or mistake.")
+RETRY = ("\n\nYour answer did not fit." + UNSEEN + " Answer now, in at most {target} words, following every rule, from "
+         "these tool results; do not call a tool:\n")
 MAX_WORDS = 120  # longest answer we return without asking for a shorter one
 MAX_WORDS_MULTI = 180  # the same, when results from two or more sources are reported
 SIMPLE_WORDS = 40  # the model's own words in a simple-words answer (design 16 §4)
@@ -50,18 +54,19 @@ SOURCES_Q = re.compile(r"\bsources?\b|\blicen[cs]|\bwhere do(?:es)? (?:the|this|
                        r"|\bdata comes? from\b|\bwhere do you get\b|\bcite\b|\bcitations?\b|\bcredits?\b", re.I)
 SIMPLE = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in prompts.SIMPLE_PHRASES) + r")\b", re.I)
 SIMPLE_LOOKUP = ("\n\nThis asks for simple words: call detect_trend again for the place this question is about (the "
-                 "earlier answer's unless it names another) and its measurement, so every number comes from this turn.")
+                 "earlier answer's unless it names another) and its measurement, so every number comes from this turn. "
+                 "Keep the earlier question's future_year and emissions unless this one names others.")
 # A question about what a word means ("What does 95% range mean?", "What is a tide gauge?") needs no lookup, even in
 # simple words. One that asks about the earlier answer or a place still looks up: "What does that/this/it mean?",
 # "... mean for me/my family/Mumbai?" (no "for" after "mean") and "What does the trend in Delhi mean?" (no
 # "in/at/near <word>" in what is asked about).
 WORD_MEANING = re.compile(r"\bwhat (?:does|do) (?!(?:that|this|it)\s+(?:all\s+|really\s+|actually\s+)?mean\b)"
-                          r"(?:(?!\b(?:in|at|near)\s+\w)[^?.!]){1,60}? mean\b(?!\s+for\b)"
+                          r"(?:(?!\b(?:in|at|near)\s+\w)(?:[^?.!]|\.(?=\d))){1,60}? mean\b(?!\s+for\b)"  # "SSP5-8.5" has a dot
                           r"|\bwhat(?:'s| is| are) an?\b|\bwhat is meant by\b|\bmeaning of\b|\bdefine\b"
                           r"|\bdefinition\b", re.I)
 NO_NUMBERS = ("I can only give numbers that come from a data lookup, and I did not look anything up for that. "
               "Ask about a place and a measurement and I will check.")
-NO_TOOL = " Do not call a tool: these are the tool results you already got:\n"
+NO_TOOL = UNSEEN + " Do not call a tool: these are the tool results you already got:\n"
 RETRY_LONG = "\n\n" + LONG_ASK + NO_TOOL
 
 TOOLS = [
@@ -71,8 +76,9 @@ TOOLS = [
     {"name": "detect_trend",
      "description": ("Significance test for a long-term trend in past monthly data at a point: removes the seasonal "
                      "cycle, then Mann-Kendall (autocorrelation-adjusted) and Sen's slope with a 95% range. "
-                     "Returns verdict, slope_per_decade, ci_low, ci_high, p_value, period, source, caveats, plain, "
-                     "guidance and projection (the experts' projection for this place, when there is one). For air "
+                     "Returns verdict, headline_rate (the rate and its 95% range), p_value, period, source, caveats, "
+                     "plain, guidance and projection (the experts' projection for this place, when there is one, for "
+                     "future_year and emissions, else for 2050 on the intermediate path). For air "
                      "temperature, the hottest day and rain it also compares the other records here (comparisons, "
                      "disagree, drift, thin_note, single_note)."),
      "parameters": {"type": "object", "required": ["variable", "lat", "lon"], "properties": {
@@ -82,14 +88,24 @@ TOOLS = [
          "start": {"type": "string", "description": "Optional first period, YYYY or YYYY-MM."},
          "end": {"type": "string", "description": "Optional last period, YYYY or YYYY-MM."},
          "source": {"type": "string", "description": "Optional source id; default is the variable's first source."},
+         "future_year": {"type": "integer", "description": (
+             "The future year the question asks about; leave it out if it asks about none. \"By 2100\" and \"the end of "
+             "the century\" are 2100; \"in 30 years\" is this year plus 30. Pass 2050 too when the question names it. Not "
+             "a future year: \"the hottest summer in 50 years\", \"a school for 2200 students\".")},
+         "emissions": {"type": "string", "enum": ["low", "intermediate", "high", "very high"], "description": (
+             "The emissions path, only if the question names one. \"The worst case\" is very high, \"the best case\" is "
+             "low.")},
+         "about": {"type": "string", "enum": ["past", "future", "both"], "description": (
+             "past: how much it has changed so far (\"How much has the sea risen?\"). future: what is to come. both: "
+             "\"How much has it risen, and how high will it be in 2100?\" Leave it out for \"Is it rising?\".")},
      }}},
 ]
-TREND_ARGS = ("variable", "lat", "lon", "start", "end", "source")
+TREND_ARGS = ("variable", "lat", "lon", "start", "end", "source")  # the shared tool's; the last three are Ask's alone
 # A tool call written out as text, not a mention: a tool's name, then only quotes, colons, ">" or space, then "{" or
 # "(" (optionally both) and a quote, ")" or an argument name. "detect_trend\n{"variable": ...}", "detect_trend({...",
 # "detect_trend(variable=...)" match; "a tool called detect_trend" and "detect_trend (the trend check)" do not.
 TOOL_NAME = re.compile(r"\b(?:" + "|".join(re.escape(t["name"]) for t in TOOLS) + r")\b[\"'`>:\s]*[{(]\s*(?:[{(]\s*)?"
-                       r"(?:[\"')]|(?:" + "|".join(TREND_ARGS) + r")\b)")
+                       r"(?:[\"')]|(?:" + "|".join(TOOLS[1]["parameters"]["properties"]) + r")\b)")
 HISTORY_MSGS = 6  # earlier chat messages sent with a question: the same limits as web/ask.js
 HISTORY_CHARS = 4000
 
@@ -243,13 +259,27 @@ def fmt(x: float) -> str:
     return format(d.quantize(Decimal(1).scaleb(-places), ROUND_HALF_UP), "f")
 
 
+def _page_rate(r: dict) -> dict | None:
+    """headline_rate's strings, the rate and its range as the page shows them; None without one (rain with no
+    1995-2014 average), where the slope per decade stands in."""
+    h = r.get("headline_rate")
+    return {k: h[k] for k in ("text", "range_text")} if isinstance(h, dict) and h.get("text") and h.get("range_text") else None
+
+
+def _figures(r: dict, rate: float) -> str:
+    """"+3.0 mm a year (95% range +2.9 to +3.1 mm a year)"; without a headline_rate, `rate` per decade by fmt."""
+    if h := _page_rate(r):
+        return f"{h['text']} (95% range {h['range_text']})"
+    units = DEG_C.sub("\u00b0C", str(r.get("units") or ""))
+    return f"{fmt(rate)} {units} per decade (95% range {fmt(r['ci_low'])} to {fmt(r['ci_high'])})"
+
+
 def agree_sentence(result: dict, default: dict) -> str:
     """The one sentence about an agreeing non-default source, with its own figures. The eval scorer imports it."""
     name = result["source"]["name"].split(",")[0].strip()
     rate = result["slope_per_decade"]
     rate = abs(rate) if result.get("verdict") in ("rising", "falling") else rate  # the shared verdict carries the sign
-    units = DEG_C.sub("\u00b0C", str(result.get("units") or ""))
-    fig = f"{fmt(rate)} {units} per decade (95% range {fmt(result['ci_low'])} to {fmt(result['ci_high'])})"
+    fig = _figures(result, rate)
     p = result.get("period")
     if (not isinstance(p, dict) or p == default.get("period")
             or not all(isinstance(p.get(k), str) and _YM.fullmatch(p[k]) for k in ("start", "end"))):
@@ -259,6 +289,26 @@ def agree_sentence(result: dict, default: dict) -> str:
 
 def _host(url: str) -> str:
     return re.sub(r"^https?://(www\.)?|/.*$", "", url or "").lower()
+
+
+def _link(src: dict) -> str:
+    """The address Ask gives for a source: this record's own page (record_url), else the provider's home page, as in
+    voice (guidance.for_voice takes record_url out)."""
+    return src.get("record_url") or src.get("url") or ""
+
+
+URL = re.compile(r"https?://[^\s)\]>\"',]+", re.I)
+
+
+def _address(url: str) -> re.Pattern:
+    """This one address, however it is written: with or without http(s)://, "www." or a last slash, in any case. Never
+    another page on its host or a longer address: both projections are on doi.org, and two gauges on one NOAA page."""
+    bare = re.sub(r"^https?://(www\.)?", "", url, flags=re.I).rstrip("./;:!?")
+    return re.compile(rf"(?<![\w.-])(?:https?://)?(?:www\.)?{re.escape(bare)}(?![\w-]|[/?#&=][\w?#])/?", re.I)
+
+
+def _linked(text: str, url: str) -> bool:
+    return bool(_address(url).search(text))
 
 
 def _cut(text: str, s: int, e: int, mask: list[bool]) -> None:
@@ -273,12 +323,13 @@ def _cut(text: str, s: int, e: int, mask: list[bool]) -> None:
     mask[s:e] = [True] * (e - s)
 
 
-def compose(text: str, calls: list[dict], agree: bool = True) -> str:
+def compose(text: str, calls: list[dict], agree: bool = True, links: bool = True) -> str:
     """The final text. The agreeing sources' sentences go where the marker is (or, if it is missing or inside a
     sentence, in front of the first sentence or list line with a link, else at the end), each followed by
     "Its data: <url>." if the text lacks its link. Only markers are removed; everything the model wrote stays
     (a copy of the code's sentence written by the model shows twice: accepted). Any other source with a result whose link is missing gets
-    "Source: <name>, <url>." at the end. Only the space around a change is touched. agree=False (simple words): no
+    "Source: <name>, <url>." at the end (links=False: not these, for the word count, which is the model's own words).
+    Only the space around a change is touched. agree=False (simple words): no
     agreeing sources' sentences, which carry figures."""
     plan = agree_plan(calls) if agree else None
     lead, others = plan or ({}, [])
@@ -312,7 +363,7 @@ def compose(text: str, calls: list[dict], agree: bool = True) -> str:
     left = "".join(ch for ch, gone in zip(text[:at], mask) if not gone) if sents else kept
     right = "".join(ch for ch, gone in zip(text[at:], mask[at:]) if not gone) if sents else ""
     if sents:
-        ins = " ".join(s if _host(r["source"].get("url")) in kept.lower() else f"{s} Its data: {r['source']['url']}."
+        ins = " ".join(s if _linked(kept, _link(r["source"])) else f"{s} Its data: {_link(r['source'])}."
                        for r, s in zip(others, sents))
         if line:
             ins += "\n"
@@ -321,19 +372,21 @@ def compose(text: str, calls: list[dict], agree: bool = True) -> str:
             ins += " " if right and not right[0].isspace() else ""
         left += ins
     out = left + right
-    out = add_links(out, record_links(calls))
+    out = add_links(out, record_links(calls)) if links else out
     out = DEG_C.sub("\u00b0C", out)  # the tool spells the unit "degC"; the reader sees "°C", as on the page
     return NEG_ZERO.sub(r"\1", out)  # "-0.00" is a zero: no sign
 
 
 def record_links(calls: list[dict]) -> list[tuple[str, str]]:
-    """(name, url) of each record behind this turn's results, once each (its name before any ",")."""
+    """(name, address) of each record behind this turn's results, once each: its name before any ",", and its own page
+    (_link). Two places read from one source are two records with two pages, so each also names its place."""
     seen: dict = {}
     for c in ok_calls(calls):
         src = c["result"].get("source") or {}
-        if src.get("name") and src.get("url"):
-            seen.setdefault(src.get("id"), (src["name"].split(",")[0].strip(), src["url"]))
-    return list(seen.values())
+        if src.get("name") and _link(src):
+            seen.setdefault(_link(src), (src["name"].split(",")[0].strip(), (c["result"].get("place") or {}).get("name")))
+    names = [name for name, _ in seen.values()]
+    return [(f"{name} at {at}" if at and names.count(name) > 1 else name, url) for url, (name, at) in seen.items()]
 
 
 def projection_links(calls: list[dict]) -> list[tuple[str, str]]:
@@ -351,7 +404,7 @@ def projection_links(calls: list[dict]) -> list[tuple[str, str]]:
 def add_links(out: str, links: list[tuple[str, str]]) -> str:
     """Every source with a result names its link ("every result names its data source"): each one the text lacks goes
     at the end, or in front of the first [GUIDANCE] or [OFFICIAL RESOURCES] marker, so code's text there stays last."""
-    missing = [f"Source: {name}, {url}." for name, url in links if _host(url) not in out.lower()]
+    missing = [f"Source: {name}, {url}." for name, url in links if not _linked(out, url)]
     if missing:
         mark = min(filter(None, (guidance._MARK.search(out), resources._MARK.search(out))), key=re.Match.start,
                    default=None)
@@ -365,9 +418,8 @@ def without_sources(text: str, calls: list[dict]) -> str:
     """The text with this turn's own addresses (each record's, each projection's, the official resources') and each
     source's name (and the short forms _forms gives) blanked, so a simple-words answer's figures are only the model's
     own: "(Garner et al. 2021)" names a dataset. Any other address keeps its digits."""
-    for u in sorted({u for _, u in record_links(calls) + projection_links(calls)} | set(resources.URLS), key=len,
-                    reverse=True):
-        text = text.replace(u, " ")
+    for u in {u for _, u in record_links(calls) + projection_links(calls)} | set(resources.URLS):
+        text = _address(u).sub(" ", text)
     names = {f for name, _ in record_links(calls) + projection_links(calls) for f in _forms(name)}
     for f in sorted(names, key=len, reverse=True):
         text = re.sub(re.escape(f), " ", text, flags=re.I)
@@ -381,9 +433,11 @@ def hidden_calls(calls: list[dict]) -> set[int]:
 
 
 # The TrendResult fields the model reads (the prompt's), and so the only numbers the invented-number check accepts:
-# what results carried before Rework v2, plus headline_rate, the baseline's and world's text, the compact expert
-# projection (guidance.projection_view), the plain lines (PR6) and the records block as contract "Ask and MCP" lists
-# it (each row's label, where, years, verdict, note and rate text; disagree's line, say and reason texts; drift's
+# what results carried before Rework v2, plus headline_rate's strings (in place of the raw slope and its range, so a
+# rate reaches the visitor in the page's units and rounding), the baseline's and world's text, the compact expert
+# projection (guidance.projection_view), the plain lines (PR6; guidance.plain: those of the call's year and path, the
+# total change when it is about the past; never a call's arguments) and the records block as contract "Ask and MCP"
+# lists it (each row's label, where, years, verdict, note and rate text; disagree's line, say and reason texts; drift's
 # text; the notes). The rest (baseline normals, fit, explain, record, world numbers, the projection's arrays, the
 # source block's record details, the rows' sources and counts) is for the page.
 MODEL_FIELDS = ("variable", "units", "place", "period", "n", "deseasonalized", "method", "slope_per_decade", "ci_low",
@@ -391,22 +445,28 @@ MODEL_FIELDS = ("variable", "units", "place", "period", "n", "deseasonalized", "
                 "world", "projection", "caveats", "main_note", "comparisons", "disagree", "drift", "thin_note",
                 "single_note", "meaning", "plain", "guidance")
 SOURCE_FIELDS = ("id", "name", "url", "limit")  # limit: NASA POWER rain's gauge note, only when set
+RAW_RATE = ("slope_per_decade", "ci_low", "ci_high")  # only where a result has no headline_rate
 TEXT_ONLY = ("baseline", "world")
 ROW_FIELDS = ("label", "where", "years", "verdict", "note")
 
 
 def model_view(r):
     """A tool result as the model reads it and the number check pools it: a detect_trend result cut to MODEL_FIELDS
-    (the source to id, name and url; baseline and world to their text, world with its why_none when set; the
-    projection to guidance.projection_view), in its own key order. Anything else is returned as it is."""
+    (the source to id, name and url, the url this record's own page; headline_rate to its two strings, which take the
+    place of RAW_RATE; baseline and world to their text, world with its why_none when set; the projection to
+    guidance.projection_view), in its own key order. Anything else is returned as it is."""
     if not isinstance(r, dict):
         return r
-    out = {}
+    out, rate = {}, _page_rate(r)
     for k, v in r.items():
-        if k not in MODEL_FIELDS:
+        if k not in MODEL_FIELDS or (rate and k in RAW_RATE):
             continue
         if k == "source" and isinstance(v, dict):
-            v = {f: x for f, x in v.items() if f in SOURCE_FIELDS and (f != "limit" or x)}
+            v = {f: _link(v) if f == "url" else x for f, x in v.items() if f in SOURCE_FIELDS and (f != "limit" or x)}
+        elif k == "headline_rate" and rate:
+            v = rate
+        elif k == "plain":
+            v = guidance.plain(r)
         elif k == "comparisons" and isinstance(v, list):
             v = [{**{f: row.get(f) for f in ROW_FIELDS}, "rate": (row.get("headline_rate") or {}).get("text")}
                  for row in v if isinstance(row, dict)]
@@ -418,7 +478,7 @@ def model_view(r):
         elif k in TEXT_ONLY and isinstance(v, dict):
             v = {"text": v.get("text"), **({"why_none": v["why_none"]} if k == "world" and v.get("why_none") else {})}
         elif k == "projection":
-            v = guidance.projection_view(v)
+            v = guidance.projection_view(v, r.get("asked"))
         out[k] = v
     return out
 
@@ -492,21 +552,21 @@ UNDER_01 = re.compile(r"\bbelow 0\.01(?!\d)", re.I)  # with UNDER_001: allowed o
 
 def _pool(x, out: list[float]) -> list[float]:
     """Every number in the tool results: numeric fields as they are, plus numbers written inside text fields (the
-    "meaning" strings included: check() leaves them out of the results the model got without numbers).
-    A rising or falling slope also goes in without its sign: the prompt drops it after a direction word ("falls by
-    0.40"). A no-clear-change slope keeps its sign, since no word carries it."""
+    "meaning" strings included: check() leaves them out of the results the model got without numbers), but not those
+    of an address ("doi.org/10.24381/..." is no 10.2).
+    A rising or falling rate (headline_rate's text, or the slope) also goes in without its sign: the prompt drops it
+    after a direction word ("falls by 0.40"). A no-clear-change rate keeps its sign, since no word carries it."""
     if isinstance(x, bool):
         pass
     elif isinstance(x, (int, float)):
         out.append(float(x))
     elif isinstance(x, str):
-        out += [float(s) * (-1 if sign else 1) for sign, s in NUM.findall(CODES.sub(" ", x))]
+        out += [float(s) * (-1 if sign else 1) for sign, s in NUM.findall(CODES.sub(" ", URL.sub(" ", x)))]
     elif isinstance(x, dict):
         for k, v in x.items():
             _pool(v, out)
-            if (k == "slope_per_decade" and isinstance(v, (int, float)) and not isinstance(v, bool)
-                    and x.get("verdict") in ("rising", "falling")):
-                out.append(abs(float(v)))
+            if k in ("slope_per_decade", "headline_rate") and x.get("verdict") in ("rising", "falling"):
+                out += [abs(n) for n in _pool(v.get("text") if isinstance(v, dict) else v, [])]
     elif isinstance(x, list):
         for v in x:
             _pool(v, out)
@@ -515,9 +575,12 @@ def _pool(x, out: list[float]) -> list[float]:
 
 def invented_numbers(answer: str, results: list) -> list[str]:
     """Answer numbers that no tool-result number rounds to at the answer's precision, sign included. Only the
-    slope may appear without its sign (see _pool); a range end must keep its minus. The loop's check and the eval
+    slope may appear without its sign (see _pool); a range end must keep its minus. An address the results give states
+    no number; one they don't give does, so a made-up address is still caught. The loop's check and the eval
     scorer share it."""
     pool = _pool(results, [])
+    for u in set(URL.findall(json.dumps(results, ensure_ascii=False, default=str))):
+        answer = _address(u).sub(" ", answer)
     ps = [r["p_value"] for r in results if isinstance(r, dict) and isinstance(r.get("p_value"), (int, float))]
     for phrase, line in ((UNDER_001, 0.001), (UNDER_01, 0.01)):
         if any(p < line for p in ps):
@@ -647,17 +710,19 @@ def without_periods(text: str) -> str:
 
 def _check(text: str, calls: list[dict]) -> list[tuple[re.Match, bool]]:
     """(range, certain) for each wrong period range in `text`. A range passes if it is the window the user asked for
-    (a call's start and end, by year) or written in a result's own caveat, guidance fact, baseline or projection years
-    ("its 2004 to 2009 average", "(1993 to April 2025; ...)", "the 1995–2014 average", "2041–2060": the tool's words;
-    the projection's are in the answer through guidance.fill). CERTAIN, code may rewrite it: it fits no result's period
+    (a call's start and end, by year) or written in a result's own caveat, guidance fact, plain lines, baseline or
+    projection years ("its 2004 to 2009 average", "(1993 to April 2025; ...)", "the 1995–2014 average", "2041–2060":
+    the tool's words). CERTAIN, code may rewrite it: it fits no result's period
     at all. DOUBTFUL, retry only, never rewritten: the only range of its sentence fits some result's period but none
     of its candidates', or is said for several sources at once ("both cover ...") whose candidates have different
     periods. In a sentence with two or more ranges, each range is fine when it fits any result's period."""
     ok = [c for c in ok_calls(calls) if _period(c["result"])]
     if not ok:
         return []
-    caveats = [c.lower() for x in ok for p in [guidance.projection_view(x["result"].get("projection")) or {}]
+    caveats = [c.lower() for x in ok
+               for p in [guidance.projection_view(x["result"].get("projection"), x["result"].get("asked")) or {}]
                for c in [*(x["result"].get("caveats") or []), (x["result"].get("guidance") or {}).get("fact"),
+                         *guidance.plain(x["result"]),
                          (x["result"].get("baseline") or {}).get("text"), p.get("baseline"), p.get("when"),
                          *(row.get(f) for row in x["result"].get("comparisons") or [] if isinstance(row, dict)
                            for f in ("years", "note"))]  # each record's own years, over the shared window
@@ -823,11 +888,9 @@ def found_answer(calls: list[dict]) -> str:
         src = r.get("source") or {}
         line = f"{names.get(r.get('variable'), r.get('variable'))}{f' at {where}' if where else ''}: "
         line += f"{head or VERDICT_WORDS.get(r.get('verdict'), 'no verdict').capitalize() + '.'} "
-        if all(isinstance(r.get(k), (int, float)) for k in ("slope_per_decade", "ci_low", "ci_high")):
-            units = DEG_C.sub("°C", str(r.get("units") or ""))
-            line += (f"Rate {fmt(r['slope_per_decade'])} {units} per decade (95% range {fmt(r['ci_low'])} to "
-                     f"{fmt(r['ci_high'])})" + (f", {_in_words(r['period'])}" if _period(r) else "") + ". ")
-        line += f"Source: {(src.get('name') or '?').split(',')[0].strip()}" + (f", {src['url']}." if src.get("url") else ".")
+        if all(isinstance(r.get(k), (int, float)) for k in RAW_RATE):
+            line += f"Rate {_figures(r, r['slope_per_decade'])}" + (f", {_in_words(r['period'])}" if _period(r) else "") + ". "
+        line += f"Source: {(src.get('name') or '?').split(',')[0].strip()}" + (f", {_link(src)}." if _link(src) else ".")
         lines.append(line)
     # Missing: a catalog measurement asked for at a point where no source returned it. The point is named by a
     # result there; ponytail: a point with no result at all has no name (calls carry only lat/lon), so it is "another
@@ -906,8 +969,9 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
                         restarted = True
                         provider.start(system, question + SIMPLE_LOOKUP, TOOLS, history=history)
                         continue
+                    long = words(compose(text, calls, agree=not simple, links=False)) > limit
                     text = compose(text, calls, agree=not simple)  # before the checks: they hold for what users see
-                    long, wrong = words(text) > limit, bool(wrong_periods(text, calls))
+                    wrong = bool(wrong_periods(text, calls))
                     # No result to take a number from: any number but the fixed phrases is made up.
                     nums = not ok_calls(calls) and bool(stated_numbers(UNDER_001.sub(" ", text)))
                     # With results: every number must be one of theirs. Period ranges are left to the period check
@@ -941,7 +1005,7 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
                         [NUMBER_ASK] if nums else []) + (
                         [(FIGURES_ASK if simple else INVENTED_ASK).format(numbers=", ".join(invented))]
                         if invented else [])
-                    again = "\n\n" + " ".join(asks) + (NO_TOOL if calls else " Do not call a tool.")
+                    again = "\n\n" + " ".join(asks) + (NO_TOOL if calls else UNSEEN + " Do not call a tool.")
                 # No tools: no refetch. No history either: the retry rewrites from this turn's results only, so an
                 # earlier answer's numbers and periods are not in front of it. The no-number retry keeps it: there
                 # is no result, and the question may be a follow-up.
@@ -964,6 +1028,8 @@ def ask(question: str, model: str | None = None, history: list[dict] | None = No
                     else:
                         try:
                             result, error = run_tool(c["name"], args)
+                            if c["name"] == "detect_trend" and isinstance(result, dict):
+                                result = guidance.for_ask(guidance.for_voice(result) if voice else result, args)
                         except Exception as e:  # one broken source must not sink the others' results
                             # Type only: the message or traceback can carry a provider URL with coordinates.
                             log.error("Tool %s failed (%s)", c["name"], type(e).__name__)

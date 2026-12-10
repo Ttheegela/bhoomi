@@ -40,7 +40,8 @@ def test_model_view_has_the_compact_sea_level_projection():
     assert view["projection"] == {
         "available": True, "kind": "sea_level_ar6", "source": "IPCC AR6 sea level projections (Garner et al. 2021)",
         "url": "https://doi.org/10.5281/zenodo.6382554",  # named by code when the answer lacks it
-        "scenario": "intermediate emissions (SSP2-4.5)", "when": "2050", "baseline": "the 1995–2014 average",
+        "scenario": "intermediate emissions (SSP2-4.5)", "when": "2050", "written": guidance.WRITTEN,
+        "baseline": "the 1995–2014 average",
         "range_kind": AR6,  # no projected number: the plain lines carry them (no readout, no "more than today")
         # design 16 §4: check.text (and location.note, null here) reach Ask; this synthetic record is below the range
         "check": "Measured levels here are already below the experts' range for recent years."}
@@ -51,8 +52,9 @@ def test_model_view_has_the_compact_cmip6_projection():
     p = loop.model_view(PRINCETON)["projection"]
     assert p == {
         "available": True, "kind": "cmip6_atlas", "source": "IPCC AR6 Interactive Atlas, CMIP6 projections",
-        "url": "https://digital.csic.es/handle/10261/332744",
-        "scenario": "intermediate emissions (SSP2-4.5)", "when": "2041–2060", "baseline": "the 1995–2014 average",
+        "url": "https://doi.org/10.24381/cds.5292a2b0",
+        "scenario": "intermediate emissions (SSP2-4.5)", "when": "2041–2060", "written": guidance.WRITTEN,
+        "baseline": "the 1995–2014 average",
         "range_kind": SPREAD, "baseline_record": "NASA POWER (MERRA-2)"}  # no models_note: code writes it
     assert loop.model_view(CHENNAI)["projection"]["disagree"] == "Models disagree on wetter or drier."
     assert "more_than_today" not in loop.model_view(DELHI)["projection"]  # the tool gives none for the hottest day
@@ -121,7 +123,7 @@ def test_projection_years_and_the_baseline_are_no_wrong_period():
 
 def test_scorer_passes_an_answer_with_the_code_written_projection():
     answer = guidance.lead([ok(PRINCETON)]) + "\n\n" + guidance.fill(
-        "About 0.4 °C warmer every 10 years. Source: NASA POWER (MERRA-2), https://power.larc.nasa.gov/. [GUIDANCE]",
+        f"About 0.4 °C warmer every 10 years. Source: NASA POWER (MERRA-2), {PRINCETON['source']['record_url']}. [GUIDANCE]",
         [ok(PRINCETON)])
     case = {"id": "p", "question": "q", "expect_tool": "detect_trend",
             "must_say": ["8 in 10 climate models", "IPCC projections"],

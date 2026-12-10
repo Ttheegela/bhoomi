@@ -21,7 +21,8 @@ SOURCE = {"id": "grace", "name": "NASA GSFC GRACE and GRACE-FO mascons, RL06 v2.
           "credit": "Loomis, B.D., Luthcke, S.B. & Sabaka, T.J. (2019) Regularization and error characterization of "
                     "GRACE mascons. J Geod 93, 1381–1398. https://doi.org/10.1007/s00190-019-01252-y"}
 # The provider file FILE was built from (scripts/build_grace.py) and the day it was downloaded: change both with a rebuild.
-# The dataset page (record_url) lists this file for download by name.
+# The dataset page (record_url) no longer lists it: on 2026-12-08 it listed the file ending 202609, which adds July to
+# September 2026 (GRACE_LISTED in scripts/check_links.py; the sources page says so).
 ZIP = "GSFC.glb_.200204_202606_RL06v2.0_OBP-ICE6GD.zip"
 RETRIEVED = "2026-11-14"
 # The dataset page, "Important notes about RL06v2.0": "Mean removed: 2004.0 – 2010.0", i.e. January 2004 to December 2009.

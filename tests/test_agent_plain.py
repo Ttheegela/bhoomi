@@ -22,8 +22,9 @@ def trend(name):
 
 BATTERY, PRINCETON, CHENNAI, DELHI, PUNJAB = (trend(n) for n in (
     "battery_sea_level", "princeton_air_temp", "chennai_rain", "delhi_hottest_day", "grace_water_storage"))
-NOAA = "Source: NOAA CO-OPS tide gauges, https://tidesandcurrents.noaa.gov/."
-POWER = "Source: NASA POWER (MERRA-2), https://power.larc.nasa.gov/."
+# as the model reads it: each record by its own page (record_url)
+NOAA, POWER, POWER_CHENNAI, POWER_DELHI = (f"Source: {r['source']['name']}, {r['source']['record_url']}."
+                                           for r in (BATTERY, PRINCETON, CHENNAI, DELHI))
 
 
 def args(r):
@@ -67,12 +68,13 @@ def step(text=None, calls=()):
             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost_usd": 0.0}}
 
 
-def ask(fake, monkeypatch, question, results, *texts, history=None, voice=False):
-    """One step that looks every result up, then the model's replies in order; every reply must be read."""
+def ask(fake, monkeypatch, question, results, *texts, history=None, voice=False, **extra):
+    """One step that looks every result up (`extra`: Ask's own arguments, on every call), then the model's replies in
+    order; every reply must be read."""
     by = {(r["variable"], round(r["place"]["lat"], 2), round(r["place"]["lon"], 2)): r for r in results}
     monkeypatch.setattr(tools, "detect_trend", lambda variable, lat, lon, **kw:
                         by[(variable, round(float(lat), 2), round(float(lon), 2))])
-    fake.script = [step(calls=[{"id": str(i), "name": "detect_trend", "arguments": args(r), "arguments_error": None}
+    fake.script = [step(calls=[{"id": str(i), "name": "detect_trend", "arguments": args(r) | extra, "arguments_error": None}
                                for i, r in enumerate(results)])] + [step(t) for t in texts]
     out = loop.ask(question, model="fake:m", history=history, voice=voice)
     assert fake.script == []
@@ -117,10 +119,12 @@ PLANNER = "Has it been getting hotter in Delhi or Princeton? Will summers be wor
 def test_two_places_get_line_one_each(fake, monkeypatch):
     text = (f"The tool looks at all months of the year together, not only summer. Both use NASA POWER (MERRA-2) "
             f"and the IPCC's SSP2-4.5 path from CMIP6 and AR6, with ERA5 beside it. {POWER}")
-    a, out = ask(fake, monkeypatch, PLANNER, [DELHI, PRINCETON], text)
+    a, out = ask(fake, monkeypatch, PLANNER, [DELHI, PRINCETON], text, about="both")
     lines = lead_of(a)
     assert lines[0] == f"Delhi, hottest day of the month: {guidance.RECORDS_DISAGREE} {DELHI['plain'][0]}"
-    assert lines[-1] == f"Princeton, air temperature: {PRINCETON['meaning']['headline']} {PRINCETON['plain'][0]}"
+    # "Has it been getting hotter?" asks about the past too: the total first (Delhi's records disagree: none there)
+    assert lines[-1] == (f"Princeton, air temperature: {PRINCETON['meaning']['headline']} {guidance.total(PRINCETON)} "
+                         f"{PRINCETON['plain'][0]}")
     assert not {*DELHI["plain"][1:], *PRINCETON["plain"][1:]} & set(lines)  # line 1 only
     assert loop.invented_numbers(a, loop.model_results(out["tool_calls"])) == []
 
@@ -192,10 +196,10 @@ def test_the_records_years_are_no_wrong_period():
 def test_the_scorer_counts_the_records_verdicts():
     case = {"id": "d", "question": "q", "expect_tool": "detect_trend", "expect_variable": "air_temp_max",
             "must_say": ["agree"]}
-    said = guidance.lead([ok(DELHI)]) + f"\n\nThe tool looks at all months together. {POWER}"
+    said = guidance.lead([ok(DELHI)]) + f"\n\nThe tool looks at all months together. {POWER_DELHI}"
     out = run.check(case, {"answer": said, "tool_calls": [ok(DELHI)]})
     assert out["wording"] and out["numbers"] and out["must_say"], out
-    hidden = f"The hottest days have clearly been getting hotter here. {POWER}"  # one record's word, no disagree
+    hidden = f"The hottest days have clearly been getting hotter here. {POWER_DELHI}"  # one record's word, no disagree
     assert run.check(case, {"answer": hidden, "tool_calls": [ok(DELHI)]})["wording"] is False
 
 
@@ -212,7 +216,7 @@ def test_ask_compares_and_get_projection_does_not(monkeypatch):
 
 HISTORY = [{"role": "user", "content": "Is the sea going up at the Battery?"},
            {"role": "assistant", "content": "Yes. Sea level at The Battery has clearly been rising."}]
-SIMPLE_TEXT = "This comes from NOAA's tide gauges, https://tidesandcurrents.noaa.gov/, and the IPCC's projections."
+SIMPLE_TEXT = f"This comes from NOAA's tide gauges, {BATTERY['source']['record_url']}, and the IPCC's projections."
 
 
 def test_simple_words_follow_up(fake, monkeypatch):
@@ -275,7 +279,7 @@ def test_simple_words_eval_cases_ask_for_the_words_code_writes(cid, r):
 PERSONAS = [
     ("Is Chennai really getting more rain, or is it just this year?", [CHENNAI],
      "No, it is not just this year. About 80 mm more rain a year, every 10 years. The rate is +6.1% of the 1995–2014 "
-     f"average per decade, January 1981 to December 2025. Both records agree: rising. {POWER} [GUIDANCE]"),
+     f"average per decade, January 1981 to December 2025. Both records agree: rising. {POWER_CHENNAI} [GUIDANCE]"),
     (BUILDER, [BATTERY], f"About 3 mm higher each year. {NOAA} [GUIDANCE] [OFFICIAL RESOURCES]"),
     (PLANNER, [DELHI, PRINCETON],
      f"The tool looks at all months of the year together, not only summer. ERA5 and the station: see above. {POWER} "
@@ -332,9 +336,11 @@ def test_a_later_turn_asking_where_the_data_come_from_has_it(fake, monkeypatch):
 
 
 def test_voice_never_has_it(fake, monkeypatch):
+    home, page = BATTERY["source"]["url"], BATTERY["source"]["record_url"]  # voice gives the model the short address
     first, _ = ask(fake, monkeypatch, "Is the sea going up at the Battery? Explain in simple words.", [BATTERY],
-                   SIMPLE_TEXT + " [GUIDANCE]", voice=True)
-    asked, _ = ask(fake, monkeypatch, "Where does this data come from?", [BATTERY], TEXT, history=HISTORY, voice=True)
+                   SIMPLE_TEXT.replace(page, home) + " [GUIDANCE]", voice=True)
+    asked, _ = ask(fake, monkeypatch, "Where does this data come from?", [BATTERY], TEXT.replace(page, home),
+                   history=HISTORY, voice=True)
     assert SOURCES not in first and SOURCES not in asked
     fake.script = [step("These numbers come from NOAA's tide gauges.")]
     assert SOURCES not in loop.ask("Which sources do you use?", model="fake:m", voice=True)["answer"]

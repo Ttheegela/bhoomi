@@ -94,6 +94,7 @@ def sea_level(series: dict, base: dict, now: dict | None) -> dict:
     parts = [{"id": pid, "name": name, **dict(zip(Q[1:4], ar6.values(d["levels"][i, comps.index(c), sd, 1:4, y50])))}
              for c, pid, name in PARTS]
     p50, low, high = (scenarios[sd][k][y50] for k in ("p50", "p17", "p83"))
+    lo_cm, hi_cm = ends(Decimal(low) / 10, Decimal(high) / 10)  # one step for both ends, as the plain lines
     return {
         "available": True,
         "kind": "sea_level_ar6",
@@ -111,7 +112,7 @@ def sea_level(series: dict, base: dict, now: dict | None) -> dict:
             "now": now,
             "by_2050": {"scenario": DEFAULT, "p50": p50, "low": low, "high": high,
                         "range_kind": scenarios[sd]["range_kind"],
-                        "text": f"{_cm(p50)} (likely {_cm(low)[:-3]} to {_cm(high)})"},
+                        "text": f"{_cm(p50)} (likely {_sign0(lo_cm)} to {_sign0(hi_cm)} cm)"},
             "more_than_today": more_than_today("sea_level", p50, now)},
         "check": _check(series, base, now, years, scenarios[sd]),
         "caveat": CAVEAT,
@@ -214,34 +215,22 @@ def _mm(v: float) -> int:
 
 
 def _cm(mm: int) -> str:
-    """mm -> signed cm to 2 significant figures: 80 -> "+8.0 cm", 358 -> "+36 cm"."""
+    """mm -> signed cm as sig2 rounds it: 80 -> "+8.0 cm", 358 -> "+36 cm", 1036 -> "+104 cm"."""
     d = sig2(Decimal(mm) / 10)
     return f"{signed(d) if d else '0'} cm"
 
 
 def more_than_today(variable: str, p50, now: dict | None) -> dict | None:
-    """`readouts.more_than_today` for a projected middle value `p50` (in the projection's units) against `now`: sea
-    level in whole mm, air temperature to 2 significant figures. None without `now`, and for rain and the hottest day:
-    one year's rain or hottest days swing more than the change (PR3 QA: Delhi's hottest day read "about 2.9 °C more
-    than today" after a cool year). MCP get_projection words its other years and scenarios with it too."""
-    if now is None or p50 is None:
+    """`readouts.more_than_today`, sea level only: a projected middle value `p50` minus `now`, in whole mm. A record that
+    ended more than OLD_MONTHS months before this month (UTC) says "than in {its year}". None without `now`, and for
+    air temperature, the hottest day and rain (owner, 2026-12-08): it takes one 12-month average from a 20-year one, so
+    one year's weather decides it (London's air temperature read "about 0.030 °C more than today"). MCP get_projection
+    words its other years and scenarios with it too."""
+    if variable != "sea_level" or now is None or p50 is None:
         return None
-    if variable == "sea_level":
-        return _more(_mm(p50 - now["value"]), now["end"])
-    if variable != "air_temp":
-        return None
-    diff = _dec(p50) - _dec(now["value"])
-    diff = sig2(diff) if q(diff, "0.01") else Decimal(0)  # p50 has 2 decimals: closer than that is the same
-    return _more(float(diff), now["end"], f"{abs(diff):f} °C")
-
-
-def _more(diff, end: str, size: str | None = None) -> dict:
-    """`diff`: the projection minus `now` (sea level: whole mm); `size`: its size as text, no sign (default: sea level's
-    cm). `end`: now's last month, "YYYY-MM". The page's old test (web/explain.js): a record that ended more than
-    OLD_MONTHS months before this month (UTC) says "than in {its year}"."""
-    old = _month(utc_today()) - _month(end) > OLD_MONTHS
-    when = f"in {end[:4]}" if old else "today"
-    text = (f"about {size or _cm(abs(diff))[1:]} {'more' if diff > 0 else 'less'} than {when}" if diff
+    diff, end = _mm(p50 - now["value"]), now["end"]
+    when = f"in {end[:4]}" if _month(utc_today()) - _month(end) > OLD_MONTHS else "today"
+    text = (f"about {_cm(abs(diff))[1:]} {'more' if diff > 0 else 'less'} than {when}" if diff
             else f"about the same as {when}")
     return {"value": diff, "text": text, "approximate": True}
 
@@ -266,7 +255,6 @@ def cmip6(series: dict, base: dict, now: dict | None) -> dict:
                  for k, s in a["scenarios"].items()]
     d = next(s for s in scenarios if s["id"] == CMIP6_DEFAULT)
     p50, low, high = d["p50"][w], d["p10"][w], d["p90"][w]
-    more = more_than_today(var, p50, now)
     return {
         "available": True,
         "kind": "cmip6_atlas",
@@ -284,7 +272,7 @@ def cmip6(series: dict, base: dict, now: dict | None) -> dict:
             "by_2050": {"scenario": CMIP6_DEFAULT, "window": list(BY_2050), "p50": p50, "low": low, "high": high,
                         "range_kind": SPREAD, "text": spread_text(p50, low, high, a["units"]),
                         "disagree": d["disagree"][w] if rain else None},
-            "more_than_today": more},
+            "more_than_today": None},  # sea level only: see more_than_today
         "caveat": RAIN_CAVEAT if rain else GRID_CAVEAT,
         "models_note": None if rain else MODELS_NOTE,
         # the record whose observed 1995-2014 mean the delta method starts from: this answer's own, whichever it is
@@ -317,7 +305,7 @@ def _sign0(d: Decimal) -> str:
 
 def spread_text(p50, low, high, units: str) -> str:
     """"+1.9 °C (range across climate models +1.2 to +2.3 °C)"; rain "+11% (range across climate models −3 to +24%)":
-    the median to 2 significant figures and the range's ends as headline_rate.range_text rounds them, true minus."""
+    the median as sig2 rounds it and the range's ends as headline_rate.range_text rounds them, true minus."""
     u = "%" if units == "%" else " °C"
-    lo, hi = ends(_dec(low), _dec(high))
-    return f"{_sign0(sig2(_dec(p50)))}{u} (range across climate models {_sign0(lo)} to {_sign0(hi)}{u})"
+    lo, hi = ends(_dec(low), _dec(high), u)
+    return f"{_sign0(sig2(_dec(p50), u))}{u} (range across climate models {_sign0(lo)} to {_sign0(hi)}{u})"

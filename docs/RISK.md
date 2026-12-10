@@ -38,9 +38,9 @@ One plain sentence with its uncertainty in it. It uses only numbers already in `
 1. **Not enough data.** An unknown measurement, units that are not the catalog's, a slope or range that is not a finite number, an unknown verdict, a record shorter than 20 years (land water storage: 10, its trend minimum; `compute_trend` already refuses such records, this guards direct callers), or a clear rain change with no 1995–2014 average above zero: "Not enough data (2010 to 2025)." The years are left out when the record's years can't be read.
 2. **No clear change.** "No clear change ({fit start year} to {fit end year}; 95% range {headline_rate.range_text})." Every measurement, the hottest day included: "No clear change (1981 to 2025; 95% range −0.12 to +0.09 °C per decade)." Rainfall keeps its whole `range_text` ("… % of the 1995–2014 average per decade"), since no rate words before it say what the % is of. A record that cannot show a change is not evidence of anything else.
 3. **Rising or falling, with a world ratio** (sea level and air temperature, `world.available` true and `world.ratio` set):
-   - rising, ratio above 0: "Rising about {ratio} times as fast as {the world average | the average for all land areas} ({window}; 95% range {ratio_low} to {ratio_high} times)." The Battery: "Rising about 1.5 times as fast as the world average (1993 to April 2025; 95% range 1.0 to 2.0 times)."
+   - rising, ratio above 0: "Rising about {ratio} times as fast as {the world average | the average for all land areas} ({window}; 95% range {ratio_low} to {ratio_high} times)." The Battery: "Rising about 1.5 times as fast as the world average (1993 to April 2025; 95% range 1.0 to 2.0 times)." When the unrounded range includes 1: "Rising at a pace not clearly different from {the world average | the average for all land areas} ({window}; about {ratio} times as fast, 95% range {ratio_low} to {ratio_high} times)."
    - falling, ratio below 0 (the world rose, the sea here fell: Juneau): "Falling here, while the world average rose {world_rate} {unit} over the same years ({window})." There is no range: no field holds the local range over the world's months.
-   - The ratio and its ends are `world.ratio`, `world.ratio_low` and `world.ratio_high` as given (1 decimal place, which is 2 significant figures from 1.0 to 9.9). `world_rate` is printed as `world.text` prints it (2 significant figures).
+   - The ratio and its ends are `world.ratio`, `world.ratio_low` and `world.ratio_high` as given (1 decimal place, which is 2 significant figures from 1.0 to 9.9). `world_rate` is printed as `world.text` prints it (2 significant figures by the contract's rounding rule).
    - `{window}` is `world.window`: a start in January or an end in December is the year alone, any other month is named ("1993 to April 2025").
    - The ratio is over the world's months, the verdict over the whole record, so their signs can differ (or the ratio can round to 0). Then the fact is the record's own rate (next rule), so it never contradicts the verdict.
 4. **Rising or falling without a world ratio** (`world.why_none` set, `world.available` false, the hottest day, rainfall, water storage): "{Rising | Falling} about {headline_rate.text without its sign} ({fit start year} to {fit end year}; 95% range {headline_rate.range_text})."
@@ -105,7 +105,7 @@ A record of 20 to 29 years is shown with `record.status` "short" and the caveat 
 6. **The trend line** has Sen's slope and passes through the mean of the anomalies at their mean time (not the median: domain review F1), on the same footing as the mean baseline. `fit.level_end` is that line at the last fitted month.
 7. **`now`** is measured, never read off the line. It is the mean of the anomalies in the 12 calendar months to the last fitted month (preliminary values left out), when at least 10 of them have a value (`n`).
    - Rainfall: their day-weighted mean, the 12-month total's departure from the usual total as % of the 1995–2014 annual normal (`kind` "12-month total").
-   - `text` is in the display unit to 2 significant figures ("+6.6 cm", "+0.49 °C", "+5.9%"); `label` is "the 12 months to October 2026".
+   - `text` is in the display unit to 2 significant figures by the contract's rounding rule ("+6.6 cm", "+0.49 °C", "+5.9%"); `label` is "the 12 months to October 2026".
    - `now` is null without a baseline, for annual data, or with fewer than 10 of those months.
 
 ## Caveats by kind of record
@@ -126,12 +126,12 @@ Every rate shown anywhere comes from the result's `headline_rate`, in the unit p
 | water_storage | cm | cm of water a year | cm | 1 |
 
 - `headline_rate` has `value`, `low` and `high` to 3 significant figures.
-- Its `text` is 2 significant figures, signed with a true minus: "+4.3 mm a year". For rainfall it is the share worked out from the 4-decimal `slope_per_decade`, so it always matches `guidance.rate.text`: 0.049496 mm/day per decade on a 1.0 mm/day average reads "+5.0%", not "+4.9%".
-- Its `range_text` shows both ends to the same decimals, with enough decimals that the ends differ: "+4.1 to +4.4 mm a year". Rainfall has no special case near any value: "+5 to +17%".
+- Its `text` is 2 significant figures (the contract's rounding rule: never coarser than a whole unit, °C never finer than 0.01, % never finer than 0.1, a non-zero number never 0), signed with a true minus: "+4.3 mm a year". For rainfall it is the share worked out from the 4-decimal `slope_per_decade`, so it always matches `guidance.rate.text`: 0.049496 mm/day per decade on a 1.0 mm/day average reads "+5.0%", not "+4.9%".
+- Its `range_text` shows both ends to the same decimals, with enough decimals that the ends differ (within the same limits; an end that would read 0 gets 1 significant figure of its own): "+4.1 to +4.4 mm a year". Rainfall has no special case near any value: "+5 to +17%".
 - Rainfall with no 1995–2014 average above 0 has `headline_rate` null.
 - Levels (`fit`, `anomaly`) keep the series units, and the page may show them in the `display` unit.
 
-`guidance.rate` is the rate for a clear change, to 2 significant figures, rounded half away from zero and always signed. It is null when there is no clear change or not enough data, and `rate.note` is always present and null, except for rainfall.
+`guidance.rate` is the rate for a clear change, to 2 significant figures by the contract's rounding rule, rounded half away from zero and always signed. It is null when there is no clear change or not enough data, and `rate.note` is always present and null, except for rainfall.
 - Sea level is in mm a year: `{"value": 4.3, "unit": "mm", "text": "+4.3 mm", "per": "a year"}`, the same number as `headline_rate.text`.
 - Water storage is in cm of water a year: `{"value": -4.1, "unit": "cm", "text": "−4.1 cm", "per": "of water a year"}`, the same number as `headline_rate.text`.
 - Temperature is per 10 years ("+0.21 °C", "every 10 years").
@@ -156,7 +156,7 @@ For rainfall the big number is the share of this place's 1995–2014 average rai
   - sea level: "different instruments: a tide gauge here (measured against the land), satellites for the world".
 
   The world land series (NOAAGlobalTemp, global land) is built from station records. Other sources get the method alone.
-- The two rates are rounded to 2 significant figures as shown.
+- The two rates are rounded to 2 significant figures by the contract's rounding rule as shown.
 - **ratio** = the rate here ÷ the world rate, from those shown rates, rounded to 1 decimal place (half away from zero). A world rate of zero or less gives no ratio: for a rising or falling verdict, `world.available` stays true (the two rates and `text` are shown) and `why_none` is "The world figure did not rise over these years, so there is no ratio."
 - **ratio_low** and **ratio_high** = the ends of the local rate's 95% range over the same months (the same Mann–Kendall and Sen computation as the trend, 2 significant figures) ÷ the world rate, rounded the same way. They are shown as facts, with no threshold.
 - `ratio`, `ratio_low` and `ratio_high` are null unless the verdict is rising or falling: an unclear trend shows the two rates and no ratio.
